@@ -3,9 +3,13 @@ const http = require('http');
 const { WebSocketServer } = require('ws');
 const path = require('path');
 
-const USER = process.env.USER_NAME || 'admin';
-const PASS = process.env.USER_PASS || 'change-me';
-const DEVICE = process.env.DEVICE_NAME || 'my-tablet';
+const USER = process.env.USER_NAME;
+const PASS = process.env.USER_PASS;
+const DEVICE = process.env.DEVICE_NAME;
+
+if (!USER || !PASS || !DEVICE) {
+  console.error('Missing env: USER_NAME, USER_PASS, DEVICE_NAME');
+}
 
 const app = express();
 app.use(express.static(path.join(__dirname, 'public')));
@@ -14,7 +18,7 @@ const clients = new Set();
 let lastFrame = null;
 
 const server = http.createServer(app);
-const wss = new WebSocketServer({ server, path: '/ws' });
+const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 50 * 1024 * 1024 });
 
 wss.on('connection', (ws, req) => {
   const url = new URL(req.url, 'http://x');
@@ -43,6 +47,7 @@ wss.on('connection', (ws, req) => {
   });
 
   ws.on('close', () => clients.delete(ws));
+  ws.on('error', () => clients.delete(ws));
 });
 
 app.get('/health', (_, res) => res.send('ok'));
