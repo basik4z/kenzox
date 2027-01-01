@@ -8,7 +8,6 @@ const PASS = process.env.USER_PASS || 'change-me';
 const DEVICE = process.env.DEVICE_NAME || 'my-tablet';
 
 const app = express();
-app.use(express.json({ limit: '10mb' }));
 app.use(express.static(path.join(__dirname, 'public')));
 
 const clients = new Set();
@@ -34,7 +33,6 @@ wss.on('connection', (ws, req) => {
   ws.on('message', (msg) => {
     let data;
     try { data = JSON.parse(msg.toString()); } catch { return; }
-
     if (data.type === 'frame') {
       lastFrame = data.data;
       clients.forEach(c => c.readyState === 1 && c.send(msg.toString()));
