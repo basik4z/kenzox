@@ -1,19 +1,16 @@
 const express = require('express');
 const http = require('http');
 const { WebSocketServer } = require('ws');
-const crypto = require('crypto');
 const path = require('path');
 
 const USER = process.env.USER_NAME || 'admin';
 const PASS = process.env.USER_PASS || 'change-me';
 const DEVICE = process.env.DEVICE_NAME || 'my-tablet';
-const TOKEN_TTL = 12 * 60 * 60 * 1000;
 
 const app = express();
 app.use(express.json({ limit: '10mb' }));
 app.use(express.static(path.join(__dirname, 'public')));
 
-const tokens = new Map();
 const clients = new Set();
 let lastFrame = null;
 
@@ -22,15 +19,12 @@ const wss = new WebSocketServer({ server, path: '/ws' });
 
 wss.on('connection', (ws, req) => {
   const url = new URL(req.url, 'http://x');
-  const token = url.searchParams.get('token');
+  const user = url.searchParams.get('user');
+  const pass = url.searchParams.get('pass');
   const device = url.searchParams.get('device');
 
-  if (!token || !tokens.has(token) || tokens.get(token) < Date.now()) {
-    ws.close(1008, 'bad token');
-    return;
-  }
-  if (device !== DEVICE) {
-    ws.close(1008, 'bad device');
+  if (user !== USER || pass !== PASS || device !== DEVICE) {
+    ws.close(1008, 'auth failed');
     return;
   }
 
@@ -51,17 +45,6 @@ wss.on('connection', (ws, req) => {
   });
 
   ws.on('close', () => clients.delete(ws));
-});
-
-app.post('/login', (req, res) => {
-  const { user, pass } = req.body || {};
-  if (user === USER && pass === PASS) {
-    const token = crypto.randomBytes(24).toString('hex');
-    tokens.set(token, Date.now() + TOKEN_TTL);
-    res.json({ token, device: DEVICE });
-  } else {
-    res.status(401).json({ error: 'auth' });
-  }
 });
 
 app.get('/health', (_, res) => res.send('ok'));
