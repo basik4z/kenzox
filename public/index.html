@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Remote Tablet</title>
+<style>
+  body{margin:0;background:#000;color:#fff;font-family:system-ui;display:flex;flex-direction:column;align-items:center}
+  #login{display:flex;flex-direction:column;gap:10px;margin-top:40px;width:260px}
+  input,button{padding:10px;border-radius:8px;border:1px solid #333;background:#111;color:#fff}
+  button{background:#2f6fed;border:0}
+  #screen{display:none;width:100%;max-width:900px;margin-top:10px}
+  #screen img{width:100%;display:block;border:1px solid #333}
+</style>
+</head>
+<body>
+<div id="login">
+  <h3>Вход</h3>
+  <input id="user" placeholder="Логин">
+  <input id="pass" type="password" placeholder="Пароль">
+  <button onclick="login()">Войти</button>
+  <div id="err" style="color:#f55"></div>
+</div>
+<div id="screen">
+  <img id="frame">
+</div>
+<script>
+let ws, token, device;
+async function login(){
+  const r = await fetch('/login', {
+    method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({user:user.value, pass:pass.value})
+  });
+  if(!r.ok){ err.textContent = 'Неверный логин или пароль'; return; }
+  const j = await r.json();
+  token = j.token;
+  device = j.device;
+  login.style.display = 'none';
+  screen.style.display = 'block';
+  connect();
+}
+function connect(){
+  const url = (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws?token=' + token + '&device=' + encodeURIComponent(device);
+  ws = new WebSocket(url);
+  ws.onmessage = (e) => {
+    const d = JSON.parse(e.data);
+    if(d.type === 'frame') frame.src = 'data:image/jpeg;base64,' + d.data;
+  };
+  ws.onclose = () => setTimeout(connect, 2000);
+}
+const img = document.getElementById('frame');
+img.addEventListener('click', (e) => {
+  if(!ws || ws.readyState !== 1) return;
+  const rect = img.getBoundingClientRect();
+  const x = (e.clientX - rect.left) / rect.width;
+  const y = (e.clientY - rect.top) / rect.height;
+  ws.send(JSON.stringify({type:'tap', x, y}));
+});
+</script>
+</body>
+</html>
