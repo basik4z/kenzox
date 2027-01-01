@@ -24,10 +24,17 @@ import android.os.Looper
 import android.provider.Settings
 import android.util.Base64
 import android.view.Gravity
-import android.widget.*
+import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.NotificationCompat
-import okhttp3.*
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.IOException
@@ -220,11 +227,13 @@ class MainActivity : AppCompatActivity() {
 
         stopBtn.setOnClickListener {
             stopCapture()
-            ws?.close(1000, "stop")
+            try { ws?.close(1000, "stop") } catch (_: Throwable) {}
             ws = null
             connecting = false
-            connectBtn.isEnabled = true
-            connectBtn.alpha = 1f
+            runOnUiThread {
+                connectBtn.isEnabled = true
+                connectBtn.alpha = 1f
+            }
             setStatus("● OFFLINE", red)
         }
 
@@ -277,8 +286,10 @@ class MainActivity : AppCompatActivity() {
 
     private fun connectWs(url: String) {
         connecting = true
-        connectBtn.isEnabled = false
-        connectBtn.alpha = 0.5f
+        runOnUiThread {
+            connectBtn.isEnabled = false
+            connectBtn.alpha = 0.5f
+        }
 
         val client = OkHttpClient.Builder()
             .connectTimeout(20, TimeUnit.SECONDS)
@@ -304,10 +315,7 @@ class MainActivity : AppCompatActivity() {
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
                 connecting = false
-                val msg = when (t) {
-                    is IOException -> "NETWORK"
-                    else -> t.javaClass.simpleName
-                }
+                val msg = if (t is IOException) "NETWORK" else t.javaClass.simpleName
                 runOnUiThread {
                     connectBtn.isEnabled = true
                     connectBtn.alpha = 1f
