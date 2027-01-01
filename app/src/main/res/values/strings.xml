@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">RemoteTablet</string>
+    <string name="accessibility_desc">Служба для выполнения нажатий по команде с iPad</string>
+</resources>
