@@ -243,7 +243,15 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun connectWs(url: String) {
-        val client = OkHttpClient.Builder().readTimeout(0, TimeUnit.MILLISECONDS).build()
+        ws?.cancel()
+
+        val client = OkHttpClient.Builder()
+            .connectTimeout(20, TimeUnit.SECONDS)
+            .readTimeout(0, TimeUnit.MILLISECONDS)
+            .writeTimeout(20, TimeUnit.SECONDS)
+            .pingInterval(15, TimeUnit.SECONDS)
+            .build()
+
         ws = client.newWebSocket(Request.Builder().url(url).build(), object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 runOnUiThread {
@@ -258,7 +266,7 @@ class MainActivity : AppCompatActivity() {
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
                 runOnUiThread {
-                    statusView.text = "● ERROR: ${t.message}"
+                    statusView.text = "● ERROR: ${t.javaClass.simpleName} ${t.message ?: ""}"
                     statusView.setTextColor(Color.parseColor("#FF4444"))
                     captureBtn.isEnabled = false
                     captureBtn.alpha = 0.4f
@@ -267,18 +275,22 @@ class MainActivity : AppCompatActivity() {
 
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
                 runOnUiThread {
-                    statusView.text = "● CLOSED"
+                    statusView.text = "● CLOSED: $code $reason"
                     statusView.setTextColor(Color.parseColor("#FF4444"))
+                    captureBtn.isEnabled = false
+                    captureBtn.alpha = 0.4f
                 }
             }
 
             override fun onMessage(webSocket: WebSocket, text: String) {
-                val j = JSONObject(text)
-                if (j.optString("type") == "tap") {
-                    val x = (j.optDouble("x") * resources.displayMetrics.widthPixels).toFloat()
-                    val y = (j.optDouble("y") * resources.displayMetrics.heightPixels).toFloat()
-                    TapService.instance?.tap(x, y)
-                }
+                try {
+                    val j = JSONObject(text)
+                    if (j.optString("type") == "tap") {
+                        val x = (j.optDouble("x") * resources.displayMetrics.widthPixels).toFloat()
+                        val y = (j.optDouble("y") * resources.displayMetrics.heightPixels).toFloat()
+                        TapService.instance?.tap(x, y)
+                    }
+                } catch (_: Throwable) {}
             }
         })
     }
@@ -314,10 +326,18 @@ class MainActivity : AppCompatActivity() {
                             bitmap.copyPixelsFromBuffer(buffer)
 
                             val baos = ByteArrayOutputStream()
-                            bitmap.compress(Bitmap.CompressFormat.JPEG, 60, baos)
+                            bitmap.compress(Bitmap.CompressFormat.JPEG, 30, baos)
                             val b64 = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
 
-                            ws?.send("{\"type\":\"frame\",\"data\":\"$b64\"}")
+                            if (baos.size() < 200_000) {
+                                val ok = ws?.send("{\"type\":\"frame\",\"data\":\"$b64\"}") ?: false
+                                if (!ok) {
+                                    runOnUiThread {
+                                        statusView.text = "● WS CLOSED"
+                                        statusView.setTextColor(Color.parseColor("#FF4444"))
+                                    }
+                                }
+                            }
 
                             frames++
                             val now = System.currentTimeMillis()
@@ -332,7 +352,7 @@ class MainActivity : AppCompatActivity() {
                             image.close()
                         }
                     }
-                    Thread.sleep(1000)
+                    Thread.sleep(2000)
                 }
             }.start()
         } catch (e: Throwable) {
