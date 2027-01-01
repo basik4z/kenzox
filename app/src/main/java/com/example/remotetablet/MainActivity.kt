@@ -18,7 +18,9 @@ import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.provider.Settings
 import android.util.Base64
 import android.view.Gravity
@@ -45,6 +47,7 @@ class MainActivity : AppCompatActivity() {
 
     private var frames = 0
     private var lastFpsTime = System.currentTimeMillis()
+    private var capturing = false
 
     private val green = Color.parseColor("#00FF88")
     private val yellow = Color.parseColor("#FFFF00")
@@ -91,7 +94,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         urlField = EditText(this).apply {
-            hint = "wss://kenzox-xbpz.onrender.com/ws?token=...&device=my-tablet"
+            hint = "wss://kenzox-xbpz.onrender.com/ws?user=...&pass=...&device=my-tablet"
             setHintTextColor(Color.parseColor("#555555"))
             setTextColor(Color.WHITE)
             textSize = 13f
@@ -206,13 +209,36 @@ class MainActivity : AppCompatActivity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == 1001 && resultCode == RESULT_OK && data != null) {
-            val svcIntent = Intent(this, CaptureService::class.java)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(svcIntent)
-            else startService(svcIntent)
+            try {
+                val svcIntent = Intent(this, CaptureService::class.java)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(svcIntent)
+                else startService(svcIntent)
 
-            val mgr = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-            projection = mgr.getMediaProjection(resultCode, data)
-            startCapture()
+                Handler(Looper.getMainLooper()).postDelayed({
+                    try {
+                        val mgr = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+                        projection = mgr.getMediaProjection(resultCode, data)
+
+                        val cb = object : MediaProjection.Callback() {
+                            override fun onStop() {
+                                runOnUiThread {
+                                    statusView.text = "● CAPTURE STOPPED"
+                                    statusView.setTextColor(Color.parseColor("#FF4444"))
+                                }
+                            }
+                        }
+                        projection?.registerCallback(cb, Handler(Looper.getMainLooper()))
+
+                        startCapture()
+                    } catch (e: Throwable) {
+                        statusView.text = "● CAPTURE ERR: ${e.message}"
+                        statusView.setTextColor(Color.parseColor("#FF4444"))
+                    }
+                }, 500)
+            } catch (e: Throwable) {
+                statusView.text = "● SERVICE ERR: ${e.message}"
+                statusView.setTextColor(Color.parseColor("#FF4444"))
+            }
         }
     }
 
@@ -258,57 +284,71 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun startCapture() {
-        val dm = resources.displayMetrics
-        val w = dm.widthPixels
-        val h = dm.heightPixels
+        if (capturing) return
+        capturing = true
 
-        reader = ImageReader.newInstance(w, h, 0x1, 2)
-        display = projection?.createVirtualDisplay(
-            "cap", w, h, dm.densityDpi,
-            DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
-            reader?.surface, null, null
-        )
+        try {
+            val dm = resources.displayMetrics
+            val w = dm.widthPixels
+            val h = dm.heightPixels
 
-        Thread {
-            while (true) {
-                val image = reader?.acquireLatestImage()
-                if (image != null) {
-                    val plane = image.planes[0]
-                    val buffer = plane.buffer
-                    val bitmap = Bitmap.createBitmap(
-                        plane.rowStride / plane.pixelStride,
-                        image.height,
-                        Bitmap.Config.ARGB_8888
-                    )
-                    bitmap.copyPixelsFromBuffer(buffer)
+            reader = ImageReader.newInstance(w, h, 0x1, 2)
+            display = projection?.createVirtualDisplay(
+                "cap", w, h, dm.densityDpi,
+                DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+                reader?.surface, null, null
+            )
 
-                    val baos = ByteArrayOutputStream()
-                    bitmap.compress(Bitmap.CompressFormat.JPEG, 60, baos)
-                    val b64 = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
+            Thread {
+                while (capturing) {
+                    val image = reader?.acquireLatestImage()
+                    if (image != null) {
+                        try {
+                            val plane = image.planes[0]
+                            val buffer = plane.buffer
+                            val bitmap = Bitmap.createBitmap(
+                                plane.rowStride / plane.pixelStride,
+                                image.height,
+                                Bitmap.Config.ARGB_8888
+                            )
+                            bitmap.copyPixelsFromBuffer(buffer)
 
-                    ws?.send("{\"type\":\"frame\",\"data\":\"$b64\"}")
+                            val baos = ByteArrayOutputStream()
+                            bitmap.compress(Bitmap.CompressFormat.JPEG, 60, baos)
+                            val b64 = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
 
-                    frames++
-                    val now = System.currentTimeMillis()
-                    if (now - lastFpsTime >= 1000) {
-                        val fps = frames
-                        frames = 0
-                        lastFpsTime = now
-                        runOnUiThread { fpsView.text = "FPS: $fps" }
+                            ws?.send("{\"type\":\"frame\",\"data\":\"$b64\"}")
+
+                            frames++
+                            val now = System.currentTimeMillis()
+                            if (now - lastFpsTime >= 1000) {
+                                val fps = frames
+                                frames = 0
+                                lastFpsTime = now
+                                runOnUiThread { fpsView.text = "FPS: $fps" }
+                            }
+                        } catch (_: Throwable) {
+                        } finally {
+                            image.close()
+                        }
                     }
-                    image.close()
+                    Thread.sleep(1000)
                 }
-                Thread.sleep(1000)
-            }
-        }.start()
+            }.start()
+        } catch (e: Throwable) {
+            capturing = false
+            statusView.text = "● START ERR: ${e.message}"
+            statusView.setTextColor(Color.parseColor("#FF4444"))
+        }
     }
 
     private fun stopCapture() {
-        display?.release()
+        capturing = false
+        try { display?.release() } catch (_: Throwable) {}
         display = null
-        reader?.close()
+        try { reader?.close() } catch (_: Throwable) {}
         reader = null
-        projection?.stop()
+        try { projection?.stop() } catch (_: Throwable) {}
         projection = null
         ws?.close(1000, "stop")
         ws = null
