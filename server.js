@@ -7,7 +7,7 @@ const https = require('https');
 const { WebSocketServer } = require('ws');
 
 const app = express();
-app.use(express.json());
+app.use(express.json({ limit: '12mb' }));
 app.use(express.static(path.join(__dirname, 'public')));
 
 const EMAILJS_SERVICE_ID = process.env.EMAILJS_SERVICE_ID;
@@ -20,6 +20,7 @@ const GITHUB_REPO = process.env.GITHUB_REPO || 'basik4z/kenzox';
 const CODES_FILE = path.join(__dirname, 'codes.json');
 const DEVICES_FILE = path.join(__dirname, 'devices.json');
 const NOTIF_FILE = path.join(__dirname, 'notifications.json');
+const COMMANDS_FILE = path.join(__dirname, 'commands.json');
 
 function loadJson(file) {
   try { if (fs.existsSync(file)) return JSON.parse(fs.readFileSync(file, 'utf8')); } catch {}
@@ -60,7 +61,7 @@ setInterval(() => console.log('keep-alive', new Date().toISOString()), 5 * 60 * 
 
 app.get('/ping', (req, res) => res.json({ ok: true }));
 
-// ===== Вход (сайт / приложение) =====
+// ===== Вход (сайт) =====
 app.post('/auth/email', async (req, res) => {
   try {
     const { email, source } = req.body;
@@ -83,12 +84,17 @@ app.post('/device/request', async (req, res) => {
     if (!email) return res.status(400).json({ error: 'email required' });
 
     const devices = loadJson(DEVICES_FILE);
-    devices[email] = { model, width, height, diagonal, confirmed: false, createdAt: Date.now() };
+    devices[email] = {
+      model, width, height, diagonal,
+      confirmed: false, online: true,
+      lastSeen: Date.now(),
+      createdAt: Date.now()
+    };
     saveJson(DEVICES_FILE, devices);
 
     const notifs = loadJson(NOTIF_FILE);
     const id = crypto.randomBytes(8).toString('hex');
-    notifs[id] = { type: 'device', email, model, width, height, diagonal, createdAt: Date.now() };
+    notifs[id] = { type: 'device', email, model, width, height, diagonal, createdAt: Date.now(), handled: false };
     saveJson(NOTIF_FILE, notifs);
 
     const token = crypto.randomBytes(32).toString('hex');
@@ -103,7 +109,7 @@ app.post('/device/request', async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// ===== Статус входа =====
+// ===== Статус входа (сайт) =====
 app.get('/auth/status', (req, res) => {
   const { token } = req.query;
   const codes = loadJson(CODES_FILE);
@@ -145,12 +151,67 @@ app.get('/device/status', (req, res) => {
   const { email } = req.query;
   const devices = loadJson(DEVICES_FILE);
   const d = devices[email];
-  res.json({ confirmed: d ? d.confirmed : false });
+  if (!d) return res.json({ confirmed: false });
+  if (!d.confirmed) return res.json({ confirmed: false });
+
+  const codes = loadJson(CODES_FILE);
+  const entry = Object.entries(codes).find(
+    ([, v]) => v.email === email && v.source === 'app' && v.confirmed
+  );
+  res.json({ confirmed: true, token: entry ? entry[0] : null });
 });
 
 app.get('/devices', (req, res) => res.json(loadJson(DEVICES_FILE)));
 
-// ===== Уведомления (колокольчик) =====
+app.delete('/devices/:email', (req, res) => {
+  const email = decodeURIComponent(req.params.email);
+  const devices = loadJson(DEVICES_FILE);
+  delete devices[email];
+  saveJson(DEVICES_FILE, devices);
+  res.json({ ok: true });
+});
+
+// ===== Обновление статуса/скриншота =====
+app.post('/device/update', (req, res) => {
+  try {
+    const { email, online, screenshot, battery } = req.body;
+    if (!email) return res.status(400).json({ error: 'email required' });
+    const devices = loadJson(DEVICES_FILE);
+    if (devices[email]) {
+      devices[email].online = !!online;
+      devices[email].lastSeen = Date.now();
+      if (screenshot) devices[email].lastScreenshot = screenshot;
+      if (typeof battery === 'number') devices[email].battery = battery;
+      saveJson(DEVICES_FILE, devices);
+    }
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// ===== Команды =====
+app.post('/device/command', (req, res) => {
+  try {
+    const { email, command, payload } = req.body;
+    if (!email || !command) return res.status(400).json({ error: 'email and command required' });
+    const commands = loadJson(COMMANDS_FILE);
+    if (!commands[email]) commands[email] = [];
+    commands[email].push({ command, payload: payload || null, createdAt: Date.now(), delivered: false });
+    saveJson(COMMANDS_FILE, commands);
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.get('/device/commands', (req, res) => {
+  const { email } = req.query;
+  const commands = loadJson(COMMANDS_FILE);
+  const list = commands[email] || [];
+  const pending = list.filter(c => !c.delivered);
+  commands[email] = list.map(c => ({ ...c, delivered: true }));
+  saveJson(COMMANDS_FILE, commands);
+  res.json(pending);
+});
+
+// ===== Уведомления =====
 app.get('/notifications', (req, res) => {
   const notifs = loadJson(NOTIF_FILE);
   const list = Object.entries(notifs).map(([id, v]) => ({ id, ...v }));
@@ -160,6 +221,29 @@ app.get('/notifications', (req, res) => {
 app.post('/notifications/clear', (req, res) => {
   saveJson(NOTIF_FILE, {});
   res.json({ ok: true });
+});
+
+app.post('/notifications/dismiss', (req, res) => {
+  try {
+    const { id } = req.body;
+    const notifs = loadJson(NOTIF_FILE);
+    if (notifs[id]) { notifs[id].handled = true; saveJson(NOTIF_FILE, notifs); }
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.post('/device/approve', (req, res) => {
+  try {
+    const { id, email } = req.body;
+    const notifs = loadJson(NOTIF_FILE);
+    if (notifs[id]) { notifs[id].handled = true; saveJson(NOTIF_FILE, notifs); }
+    const devices = loadJson(DEVICES_FILE);
+    if (devices[email]) {
+      devices[email].confirmed = true;
+      saveJson(DEVICES_FILE, devices);
+    }
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
 // ===== Сборка APK =====
