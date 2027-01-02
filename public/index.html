@@ -269,7 +269,7 @@
           }
         }
       };
-      xhr.send(JSON.stringify({ email: email }));
+      xhr.send(JSON.stringify({ email: email, source: 'site' }));
     }
 
     function pollLoginStatus(token) {
@@ -296,7 +296,7 @@
       document.getElementById('status').textContent = 'Откройте приложение на планшете и введите email.';
     }
 
-    async function buildAndDownload() {
+    function buildAndDownload() {
       var btn = document.getElementById('buildBtn');
       var status = document.getElementById('buildStatus');
       btn.disabled = true;
