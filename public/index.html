@@ -1,65 +1,62 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="ru">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Remote Tablet</title>
-<style>
-  body{margin:0;background:#000;color:#fff;font-family:system-ui;display:flex;flex-direction:column;align-items:center}
-  #login{display:flex;flex-direction:column;gap:10px;margin-top:40px;width:260px}
-  input,button{padding:10px;border-radius:8px;border:1px solid #333;background:#111;color:#fff}
-  button{background:#00FF88;color:#000;border:0;font-weight:700}
-  #screen{display:none;width:100%;max-width:900px;margin-top:10px}
-  #screen img{width:100%;display:block;border:1px solid #333}
-</style>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Remote Motion</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { font-family: system-ui, -apple-system, sans-serif; background: #fff; color: #111; line-height: 1.6; }
+    .container { max-width: 720px; margin: 0 auto; padding: 24px; }
+    header { display: flex; justify-content: space-between; align-items: center; padding: 16px 24px; border-bottom: 1px solid #e5e7eb; }
+    .logo { font-weight: 800; font-size: 20px; }
+    .btn { display: inline-block; background: #2563eb; color: #fff; padding: 12px 24px; border-radius: 10px; font-size: 16px; font-weight: 600; text-decoration: none; border: none; cursor: pointer; }
+    .btn:hover { background: #1d4ed8; }
+    .btn-small { padding: 8px 16px; font-size: 14px; }
+    h1 { font-size: 44px; font-weight: 800; margin-top: 24px; }
+    .subtitle { color: #666; font-size: 18px; margin: 8px 0 32px; }
+    h2 { font-size: 28px; margin: 48px 0 16px; }
+    .card { border: 1px solid #e5e7eb; border-radius: 16px; padding: 20px; margin-bottom: 16px; }
+    .meta { color: #666; font-size: 14px; }
+    .step { margin-bottom: 12px; }
+    .step-num { font-weight: 800; color: #2563eb; margin-right: 8px; }
+    .progress { width: 100%; height: 8px; background: #e5e7eb; border-radius: 4px; overflow: hidden; margin-top: 12px; display: none; }
+    .progress-bar { height: 100%; background: #2563eb; width: 0%; transition: width 0.3s; }
+  </style>
 </head>
 <body>
-<div id="login">
-  <h3>Вход</h3>
-  <input id="user" placeholder="Логин">
-  <input id="pass" type="password" placeholder="Пароль">
-  <button onclick="connect()">Войти</button>
-  <div id="err" style="color:#f55"></div>
-</div>
-<div id="screen">
-  <img id="frame">
-</div>
-<script>
-let ws;
-function connect(){
-  const u = user.value.trim();
-  const p = pass.value;
-  if(!u || !p){ err.textContent = 'Заполни логин и пароль'; return; }
-
-  const url = (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host
-    + '/ws?user=' + encodeURIComponent(u)
-    + '&pass=' + encodeURIComponent(p)
-    + '&device=' + encodeURIComponent('my-tablet');
-
-  ws = new WebSocket(url);
-
-  ws.onopen = () => {
-    login.style.display = 'none';
-    screen.style.display = 'block';
-  };
-
-  ws.onmessage = (e) => {
-    const d = JSON.parse(e.data);
-    if(d.type === 'frame') frame.src = 'data:image/jpeg;base64,' + d.data;
-  };
-
-  ws.onerror = () => { err.textContent = 'Ошибка подключения (проверь логин/пароль/device)'; };
-  ws.onclose = (ev) => { if(ev.code === 1008) err.textContent = 'Неверный логин, пароль или device'; };
-}
-
-const img = document.getElementById('frame');
-img.addEventListener('click', (e) => {
-  if(!ws || ws.readyState !== 1) return;
-  const rect = img.getBoundingClientRect();
-  const x = (e.clientX - rect.left) / rect.width;
-  const y = (e.clientY - rect.top) / rect.height;
-  ws.send(JSON.stringify({type:'tap', x, y}));
-});
-</script>
+  <header>
+    <div class="logo">Remote Motion</div>
+    <a href="/wake.html" class="btn btn-small">Войти</a>
+  </header>
+  <div class="container">
+    <h1>Remote Motion</h1>
+    <p class="subtitle">Удалённый планшет — трансляция без слежки</p>
+    <a href="#download" class="btn">Начать</a>
+    <h2>Инструкция</h2>
+    <div class="step"><span class="step-num">1</span>Скачай первое приложение</div>
+    <div class="step"><span class="step-num">2</span>Установи и открой</div>
+    <div class="step"><span class="step-num">3</span>Введи email — придёт ссылка</div>
+    <div class="step"><span class="step-num">4</span>Готово — трансляция</div>
+    <h2>Устройства</h2>
+    <div id="devices"><div class="card"><p class="meta">Пока нет устройств</p></div></div>
+    <h2 id="download">Скачать</h2>
+    <button class="btn" onclick="downloadArtifact()">Скачать артефакт</button>
+    <div class="progress" id="progress"><div class="progress-bar" id="progressBar"></div></div>
+  </div>
+  <script>
+    function downloadArtifact() {
+      const progress = document.getElementById('progress');
+      const bar = document.getElementById('progressBar');
+      progress.style.display = 'block';
+      bar.style.width = '0%';
+      let width = 0;
+      const interval = setInterval(() => {
+        width += 10;
+        bar.style.width = width + '%';
+        if (width >= 100) { clearInterval(interval); window.location.href = '/artifact'; }
+      }, 200);
+    }
+  </script>
 </body>
 </html>
