@@ -4,58 +4,318 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Remote Motion</title>
+  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
   <style>
+    @font-face {
+      font-family: 'Starborn';
+      src: url('/fonts/Starborn.ttf') format('truetype');
+      font-weight: normal;
+      font-style: normal;
+    }
+
     * { margin: 0; padding: 0; box-sizing: border-box; }
-    body { font-family: system-ui, -apple-system, sans-serif; background: #fff; color: #111; line-height: 1.6; }
-    .container { max-width: 720px; margin: 0 auto; padding: 24px; }
-    header { display: flex; justify-content: space-between; align-items: center; padding: 16px 24px; border-bottom: 1px solid #e5e7eb; }
-    .logo { font-weight: 800; font-size: 20px; }
-    .btn { display: inline-block; background: #2563eb; color: #fff; padding: 12px 24px; border-radius: 10px; font-size: 16px; font-weight: 600; text-decoration: none; border: none; cursor: pointer; }
-    .btn:hover { background: #1d4ed8; }
-    .btn-small { padding: 8px 16px; font-size: 14px; }
-    h1 { font-size: 44px; font-weight: 800; margin-top: 24px; }
-    .subtitle { color: #666; font-size: 18px; margin: 8px 0 32px; }
-    h2 { font-size: 28px; margin: 48px 0 16px; }
-    .card { border: 1px solid #e5e7eb; border-radius: 16px; padding: 20px; margin-bottom: 16px; }
-    .meta { color: #666; font-size: 14px; }
-    .step { margin-bottom: 12px; }
-    .step-num { font-weight: 800; color: #2563eb; margin-right: 8px; }
-    .progress { width: 100%; height: 8px; background: #e5e7eb; border-radius: 4px; overflow: hidden; margin-top: 12px; display: none; }
-    .progress-bar { height: 100%; background: #2563eb; width: 0%; transition: width 0.3s; }
-    input[type="email"] { padding: 12px; border: 1px solid #e5e7eb; border-radius: 8px; font-size: 16px; width: 100%; max-width: 320px; }
+    html { scroll-behavior: smooth; }
+    body {
+      font-family: 'Inter', system-ui, sans-serif;
+      background: #08080c;
+      color: #f5f5f5;
+      line-height: 1.6;
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+
+    /* Чёрный экран-заставка */
+    #intro {
+      position: fixed;
+      inset: 0;
+      background: #000;
+      z-index: 9999;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: opacity 1.2s ease, visibility 1.2s ease;
+    }
+    #intro.hidden {
+      opacity: 0;
+      visibility: hidden;
+    }
+    #intro .intro-text {
+      font-family: 'Starborn', 'Playfair Display', serif;
+      font-size: 42px;
+      color: #39ff14;
+      text-shadow: 0 0 24px rgba(57,255,20,0.6);
+      animation: pulse 2s ease-in-out infinite;
+    }
+    @keyframes pulse {
+      0%, 100% { opacity: 0.6; }
+      50% { opacity: 1; }
+    }
+
+    .container { max-width: 900px; margin: 0 auto; padding: 24px; }
+
+    /* Шапка */
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 18px 24px;
+      border-bottom: 1px solid rgba(255,255,255,0.06);
+      backdrop-filter: blur(10px);
+      background: rgba(8,8,12,0.8);
+      position: sticky;
+      top: 0;
+      z-index: 100;
+    }
+    .logo {
+      font-family: 'Starborn', 'Playfair Display', serif;
+      font-weight: 800;
+      font-size: 24px;
+      color: #39ff14;
+      letter-spacing: 0.5px;
+      text-shadow: 0 0 18px rgba(57,255,20,0.4);
+    }
+    .btn {
+      display: inline-block;
+      background: #39ff14;
+      color: #08080c;
+      padding: 12px 26px;
+      border-radius: 999px;
+      font-size: 15px;
+      font-weight: 700;
+      text-decoration: none;
+      border: none;
+      cursor: pointer;
+      transition: all 0.25s ease;
+    }
+    .btn:hover {
+      background: #ffe600;
+      box-shadow: 0 0 24px rgba(255,230,0,0.6);
+      transform: translateY(-2px);
+    }
+    .btn-small { padding: 8px 18px; font-size: 13px; }
+    .btn-yellow {
+      background: #ffe600;
+      color: #08080c;
+    }
+    .btn-yellow:hover {
+      background: #39ff14;
+      box-shadow: 0 0 24px rgba(57,255,20,0.6);
+    }
+
+    /* Герой */
+    .hero {
+      margin-top: 32px;
+      padding: 40px;
+      border-radius: 28px;
+      background: linear-gradient(145deg, #12121a, #0d0d14);
+      border: 1px solid rgba(57,255,20,0.15);
+      display: grid;
+      grid-template-columns: 1.2fr 1fr;
+      gap: 32px;
+      align-items: center;
+      box-shadow: 0 0 60px rgba(57,255,20,0.05);
+      position: relative;
+      overflow: hidden;
+    }
+    .hero::before {
+      content: '';
+      position: absolute;
+      inset: -50%;
+      background: radial-gradient(circle at 30% 30%, rgba(57,255,20,0.08), transparent 60%);
+      pointer-events: none;
+    }
+    .hero h1 {
+      font-family: 'Playfair Display', serif;
+      font-size: 44px;
+      font-weight: 800;
+      line-height: 1.15;
+      color: #fff;
+      margin-bottom: 16px;
+      position: relative;
+    }
+    .hero h1 span {
+      color: #39ff14;
+      text-shadow: 0 0 24px rgba(57,255,20,0.5);
+    }
+    .subtitle { color: #9a9aa5; font-size: 17px; margin-bottom: 28px; position: relative; }
+    .hero-img {
+      width: 100%;
+      height: 240px;
+      border-radius: 20px;
+      background: linear-gradient(135deg, #39ff14, #ffe600);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 72px;
+      color: #08080c;
+      position: relative;
+      box-shadow: 0 0 40px rgba(57,255,20,0.3);
+    }
+
+    /* Секции */
+    h2 {
+      font-family: 'Starborn', 'Playfair Display', serif;
+      font-size: 34px;
+      margin: 56px 0 18px;
+      color: #fff;
+    }
+    .card {
+      background: rgba(18,18,24,0.8);
+      border: 1px solid rgba(255,255,255,0.06);
+      border-radius: 20px;
+      padding: 24px;
+      margin-bottom: 16px;
+      backdrop-filter: blur(12px);
+      transition: border-color 0.3s, box-shadow 0.3s;
+    }
+    .card:hover {
+      border-color: rgba(57,255,20,0.3);
+      box-shadow: 0 0 30px rgba(57,255,20,0.08);
+    }
+    .step {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      padding: 14px 0;
+      border-bottom: 1px solid rgba(255,255,255,0.05);
+      font-size: 16px;
+      color: #e0e0e0;
+    }
+    .step:last-child { border-bottom: none; }
+    .step-num {
+      font-family: 'Starborn', 'Playfair Display', serif;
+      font-weight: 800;
+      color: #39ff14;
+      font-size: 24px;
+      min-width: 30px;
+      text-shadow: 0 0 12px rgba(57,255,20,0.5);
+    }
+
+    /* Прогресс */
+    .progress {
+      width: 100%;
+      height: 8px;
+      background: rgba(255,255,255,0.06);
+      border-radius: 4px;
+      overflow: hidden;
+      margin-top: 14px;
+      display: none;
+    }
+    .progress-bar {
+      height: 100%;
+      background: #39ff14;
+      width: 0%;
+      transition: width 0.3s;
+      box-shadow: 0 0 14px #39ff14;
+    }
+
+    /* Вход */
+    input[type="email"] {
+      padding: 14px 18px;
+      border: 1px solid rgba(255,255,255,0.1);
+      border-radius: 14px;
+      font-size: 16px;
+      width: 100%;
+      max-width: 340px;
+      background: #0d0d14;
+      color: #fff;
+      outline: none;
+      transition: border-color 0.25s, box-shadow 0.25s;
+    }
+    input[type="email"]:focus {
+      border-color: #ffe600;
+      box-shadow: 0 0 16px rgba(255,230,0,0.4);
+    }
+
+    /* Анимация появления из чёрного */
+    .reveal {
+      opacity: 0;
+      transform: translateY(30px) scale(0.98);
+      filter: blur(4px);
+      transition: opacity 0.8s ease, transform 0.8s ease, filter 0.8s ease;
+    }
+    .reveal.visible {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+      filter: blur(0);
+    }
+
+    /* Автоскролл */
+    .auto-scroll {
+      animation: autoScroll 8s ease-in-out infinite alternate;
+    }
+    @keyframes autoScroll {
+      0% { transform: translateY(0); }
+      100% { transform: translateY(-30px); }
+    }
+
+    @media (max-width: 640px) {
+      .hero { grid-template-columns: 1fr; padding: 28px; }
+      .hero h1 { font-size: 32px; }
+      .hero-img { height: 160px; font-size: 52px; }
+      h2 { font-size: 28px; }
+    }
   </style>
 </head>
 <body>
+  <!-- Чёрный экран-заставка -->
+  <div id="intro">
+    <div class="intro-text">Remote Motion</div>
+  </div>
+
   <header>
     <div class="logo">Remote Motion</div>
     <a href="#login" class="btn btn-small">Войти</a>
   </header>
+
   <div class="container">
-    <h1>Remote Motion</h1>
-    <p class="subtitle">Удалённый планшет — трансляция без слежки</p>
-    <a href="#download" class="btn">Начать</a>
+    <section class="hero reveal">
+      <div>
+        <h1>Удалённый планшет:<br><span>трансляция без слежки</span></h1>
+        <p class="subtitle">Remote Motion — просто и безопасно. Только твои устройства.</p>
+        <a href="#download" class="btn">Начать</a>
+      </div>
+      <div class="hero-img">📱</div>
+    </section>
 
-    <h2>Инструкция</h2>
-    <div class="step"><span class="step-num">1</span>Скачай первое приложение</div>
-    <div class="step"><span class="step-num">2</span>Установи и открой</div>
-    <div class="step"><span class="step-num">3</span>Введи email — придёт ссылка</div>
-    <div class="step"><span class="step-num">4</span>Готово — трансляция</div>
+    <h2 class="reveal">Инструкция</h2>
+    <div class="card reveal">
+      <div class="step"><span class="step-num">1</span>Скачай первое приложение</div>
+      <div class="step"><span class="step-num">2</span>Установи и открой</div>
+      <div class="step"><span class="step-num">3</span>Введи email — придёт ссылка</div>
+      <div class="step"><span class="step-num">4</span>Готово — трансляция</div>
+    </div>
 
-    <h2>Устройства</h2>
-    <div id="devices"><div class="card"><p class="meta">Пока нет устройств</p></div></div>
+    <h2 class="reveal">Устройства</h2>
+    <div id="devices" class="reveal">
+      <div class="card"><p style="color:#9a9aa5;font-size:14px;">Пока нет устройств</p></div>
+    </div>
 
-    <h2 id="download">Скачать</h2>
-    <button class="btn" onclick="downloadArtifact()">Скачать артефакт</button>
+    <h2 id="download" class="reveal">Скачать</h2>
+    <button class="btn btn-yellow reveal" onclick="downloadArtifact()">Скачать артефакт</button>
     <div class="progress" id="progress"><div class="progress-bar" id="progressBar"></div></div>
 
-    <h2 id="login">Вход</h2>
-    <form onsubmit="sendEmail(event)">
+    <h2 id="login" class="reveal">Вход</h2>
+    <form onsubmit="sendEmail(event)" class="reveal">
       <input type="email" id="email" placeholder="Ваш email" required>
       <button type="submit" class="btn" style="margin-top:12px;">Получить ссылку</button>
     </form>
   </div>
 
   <script>
+    // Чёрный экран исчезает через 2 секунды
+    setTimeout(() => {
+      document.getElementById('intro').classList.add('hidden');
+    }, 2000);
+
+    // Появление при скролле
+    const observer = new IntersectionObserver((entries) => {
+      entries.forEach(e => {
+        if (e.isIntersecting) e.target.classList.add('visible');
+      });
+    }, { threshold: 0.1 });
+    document.querySelectorAll('.reveal').forEach(el => observer.observe(el));
+
     async function downloadArtifact() {
       const progress = document.getElementById('progress');
       const bar = document.getElementById('progressBar');
@@ -77,6 +337,9 @@
         } else if (s.status === 'failed') {
           clearInterval(interval);
           alert('Сборка упала');
+        } else if (s.status === 'no_artifact') {
+          clearInterval(interval);
+          alert('Артефакт ещё не собран');
         }
       }, 3000);
     }
