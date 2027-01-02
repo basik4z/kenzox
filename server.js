@@ -15,6 +15,13 @@ const EMAILJS_TEMPLATE_ID = process.env.EMAILJS_TEMPLATE_ID;
 const EMAILJS_PUBLIC_KEY = process.env.EMAILJS_PUBLIC_KEY;
 const EMAILJS_PRIVATE_KEY = process.env.EMAILJS_PRIVATE_KEY;
 
+console.log('ENV check:', {
+  service: !!EMAILJS_SERVICE_ID,
+  template: !!EMAILJS_TEMPLATE_ID,
+  publicKey: !!EMAILJS_PUBLIC_KEY,
+  privateKey: !!EMAILJS_PRIVATE_KEY
+});
+
 const CODES_FILE = path.join(__dirname, 'codes.json');
 const DEVICES_FILE = path.join(__dirname, 'devices.json');
 
@@ -56,7 +63,7 @@ setInterval(() => console.log('keep-alive', new Date().toISOString()), 5 * 60 * 
 
 app.get('/ping', (req, res) => res.json({ ok: true }));
 
-// ===== Вход по email =====
+// ===== Вход по email (с сайта) =====
 app.post('/auth/email', async (req, res) => {
   try {
     const { email } = req.body;
@@ -67,13 +74,10 @@ app.post('/auth/email', async (req, res) => {
     codes[token] = { email, confirmed: false, createdAt: Date.now() };
     saveJson(CODES_FILE, codes);
 
-    const host = req.get('host');
-    const link = `${req.protocol}://${host}/confirm?token=${token}`;
-    console.log('Ссылка:', link);
-
+    const link = `${req.protocol}://${req.get('host')}/confirm?token=${token}`;
     const result = await sendEmail(email, link);
     if (!result.ok) {
-      return res.status(500).json({ error: 'EmailJS не отправил письмо', status: result.status, body: result.body || result.error });
+      return res.status(500).json({ error: 'EmailJS не отправил письмо', body: result.body || result.error });
     }
     res.json({ ok: true, token });
   } catch (e) {
@@ -81,21 +85,17 @@ app.post('/auth/email', async (req, res) => {
   }
 });
 
-// ===== Проверка статуса входа (для iPad) =====
 app.get('/auth/status', (req, res) => {
   const { token } = req.query;
   const codes = loadJson(CODES_FILE);
   const entry = codes[token];
-  if (!entry) return res.json({ confirmed: false });
-  res.json({ confirmed: !!entry.confirmed, email: entry.email });
+  res.json({ confirmed: entry ? !!entry.confirmed : false, email: entry ? entry.email : null });
 });
 
-// ===== Подтверждение входа (по ссылке из письма) =====
 app.get('/confirm', (req, res) => {
   const { token } = req.query;
   const codes = loadJson(CODES_FILE);
-  const entry = codes[token];
-  if (!entry) return res.status(404).send('Ссылка недействительна');
+  if (!codes[token]) return res.status(404).send('Ссылка недействительна');
   res.sendFile(path.join(__dirname, 'public', 'confirm.html'));
 });
 
@@ -108,14 +108,32 @@ app.post('/auth/confirm', (req, res) => {
   res.json({ ok: true });
 });
 
-// ===== Устройства =====
-app.post('/device/request', (req, res) => {
-  const { email, model, width, height, diagonal } = req.body;
-  if (!email) return res.status(400).json({ error: 'email required' });
-  const devices = loadJson(DEVICES_FILE);
-  devices[email] = { model, width, height, diagonal, confirmed: false, createdAt: Date.now() };
-  saveJson(DEVICES_FILE, devices);
-  res.json({ ok: true });
+// ===== Устройства: приложение шлёт сюда =====
+app.post('/device/request', async (req, res) => {
+  try {
+    const { email, model, width, height, diagonal } = req.body;
+    if (!email) return res.status(400).json({ error: 'email required' });
+
+    const devices = loadJson(DEVICES_FILE);
+    devices[email] = { model, width, height, diagonal, confirmed: false, createdAt: Date.now() };
+    saveJson(DEVICES_FILE, devices);
+
+    const token = crypto.randomBytes(32).toString('hex');
+    const codes = loadJson(CODES_FILE);
+    codes[token] = { email, confirmed: false, createdAt: Date.now() };
+    saveJson(CODES_FILE, codes);
+
+    const link = `${req.protocol}://${req.get('host')}/confirm?token=${token}`;
+    console.log('Ссылка:', link);
+
+    const result = await sendEmail(email, link);
+    if (!result.ok) {
+      return res.status(500).json({ error: 'EmailJS не отправил письмо', body: result.body || result.error });
+    }
+    res.json({ ok: true });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
 });
 
 app.get('/device/status', (req, res) => {
@@ -146,6 +164,7 @@ wss.on('connection', (ws) => {
   ws.on('message', (data) => {
     wss.clients.forEach((c) => { if (c !== ws && c.readyState === 1) c.send(data); });
   });
+  ws.on('error', (e) => console.error('WS error:', e));
 });
 
 const PORT = process.env.PORT || 3000;
