@@ -31,7 +31,7 @@ function saveCodes(codes) {
   catch (e) { console.error('saveCodes:', e); }
 }
 
-// ===== Отправка письма через EmailJS (https) =====
+// ===== EmailJS =====
 function sendEmail(toEmail, link) {
   return new Promise((resolve) => {
     if (!EMAILJS_SERVICE_ID || !EMAILJS_TEMPLATE_ID || !EMAILJS_PUBLIC_KEY) {
@@ -159,25 +159,43 @@ app.get('/build/status', async (req, res) => {
   }
 });
 
+// ===== /build/download (берёт APK из GitHub Actions) =====
 app.get('/build/download', async (req, res) => {
   try {
-    const { runId } = req.query;
+    let runId = req.query.runId;
+    if (!runId) {
+      const runs = await ghFetch(
+        `https://api.github.com/repos/${GITHUB_REPO}/actions/runs?per_page=1`
+      ).then(r => r.json());
+      runId = runs.workflow_runs && runs.workflow_runs[0] && runs.workflow_runs[0].id;
+      if (!runId) return res.status(404).send('Сборка не найдена');
+    }
+
     const arts = await ghFetch(
       `https://api.github.com/repos/${GITHUB_REPO}/actions/runs/${runId}/artifacts`
     ).then(r => r.json());
     const apkArt = arts.artifacts.find(a => a.name.toLowerCase().includes('apk')) || arts.artifacts[0];
-    if (!apkArt) return res.status(404).send('Артефакт не найден');
+    if (!apkArt) return res.status(404).send('Артефакт ещё не собран');
 
     const dl = await ghFetch(apkArt.archive_download_url);
     if (!dl.ok) return res.status(500).send('Ошибка скачивания');
 
     res.setHeader('Content-Type', 'application/zip');
-    res.setHeader('Content-Disposition', 'attachment; filename="remote-motion.zip"');
+    res.setHeader('Content-Disposition', 'attachment; filename="remote-motion-apk.zip"');
     const buf = Buffer.from(await dl.arrayBuffer());
     res.send(buf);
   } catch (e) {
     res.status(500).send(e.message);
   }
+});
+
+// ===== Старый artifact.apk (убираем, но оставим на всякий) =====
+app.get('/artifact', (req, res) => {
+  const apk = path.join(__dirname, 'artifact.apk');
+  if (!fs.existsSync(apk) || fs.statSync(apk).size === 0) {
+    return res.status(404).send('Артефакт ещё не собран');
+  }
+  res.download(apk);
 });
 
 // ===== WebSocket =====
