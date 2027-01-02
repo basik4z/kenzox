@@ -45,17 +45,29 @@
     <div class="progress" id="progress"><div class="progress-bar" id="progressBar"></div></div>
   </div>
   <script>
-    function downloadArtifact() {
+    async function downloadArtifact() {
       const progress = document.getElementById('progress');
       const bar = document.getElementById('progressBar');
       progress.style.display = 'block';
       bar.style.width = '0%';
+
+      await fetch('/build', { method: 'POST' });
+
       let width = 0;
-      const interval = setInterval(() => {
-        width += 10;
+      const interval = setInterval(async () => {
+        width = Math.min(width + 5, 90);
         bar.style.width = width + '%';
-        if (width >= 100) { clearInterval(interval); window.location.href = '/artifact'; }
-      }, 200);
+
+        const s = await fetch('/build/status').then(r => r.json());
+        if (s.status === 'ready') {
+          clearInterval(interval);
+          bar.style.width = '100%';
+          window.location.href = `/build/download?runId=${s.runId}`;
+        } else if (s.status === 'failed') {
+          clearInterval(interval);
+          alert('Сборка упала');
+        }
+      }, 3000);
     }
   </script>
 </body>
