@@ -4,19 +4,28 @@ const fs = require('fs');
 const crypto = require('crypto');
 const http = require('http');
 const https = require('https');
-const { WebSocketServer } = require('ws');
 
 const app = express();
 app.use(express.json());
 app.use(express.static(path.join(__dirname, 'public')));
 
-// ===== Конфиг =====
+// ===== Конфиг из Environment Variables (Render) =====
 const EMAILJS_SERVICE_ID = process.env.EMAILJS_SERVICE_ID;
 const EMAILJS_TEMPLATE_ID = process.env.EMAILJS_TEMPLATE_ID;
 const EMAILJS_PUBLIC_KEY = process.env.EMAILJS_PUBLIC_KEY;
 const EMAILJS_PRIVATE_KEY = process.env.EMAILJS_PRIVATE_KEY;
 const GITHUB_TOKEN = process.env.GITHUB_TOKEN;
 const GITHUB_REPO = process.env.GITHUB_REPO || 'basik4z/kenzox';
+
+// Проверка при старте
+console.log('ENV check:', {
+  service: !!EMAILJS_SERVICE_ID,
+  template: !!EMAILJS_TEMPLATE_ID,
+  publicKey: !!EMAILJS_PUBLIC_KEY,
+  privateKey: !!EMAILJS_PRIVATE_KEY,
+  github: !!GITHUB_TOKEN,
+  repo: GITHUB_REPO
+});
 
 // ===== Хранилище кодов =====
 const CODES_FILE = path.join(__dirname, 'codes.json');
@@ -31,12 +40,12 @@ function saveCodes(codes) {
   catch (e) { console.error('saveCodes:', e); }
 }
 
-// ===== EmailJS =====
+// ===== EmailJS через https =====
 function sendEmail(toEmail, link) {
   return new Promise((resolve) => {
     if (!EMAILJS_SERVICE_ID || !EMAILJS_TEMPLATE_ID || !EMAILJS_PUBLIC_KEY) {
       console.warn('EmailJS не настроен');
-      return resolve(false);
+      return resolve({ ok: false, error: 'EmailJS not configured' });
     }
     const data = JSON.stringify({
       service_id: EMAILJS_SERVICE_ID,
@@ -58,10 +67,10 @@ function sendEmail(toEmail, link) {
       res.on('data', c => body += c);
       res.on('end', () => {
         console.log('EmailJS:', res.statusCode, body);
-        resolve(res.statusCode === 200);
+        resolve({ ok: res.statusCode === 200, status: res.statusCode, body });
       });
     });
-    req.on('error', (e) => { console.error('EmailJS req:', e); resolve(false); });
+    req.on('error', (e) => { console.error('EmailJS req:', e); resolve({ ok: false, error: e.message }); });
     req.write(data);
     req.end();
   });
@@ -78,14 +87,20 @@ app.post('/auth/email', async (req, res) => {
   try {
     const { email } = req.body;
     if (!email || !email.includes('@')) return res.status(400).json({ error: 'email required' });
+
     const token = crypto.randomBytes(32).toString('hex');
     const codes = loadCodes();
     codes[token] = { email, createdAt: Date.now() };
     saveCodes(codes);
+
     const link = `https://remote-motion.onrender.com/confirm?token=${token}`;
     console.log('Ссылка:', link);
-    const sent = await sendEmail(email, link);
-    if (!sent) return res.status(500).json({ error: 'email not sent' });
+
+    const result = await sendEmail(email, link);
+    if (!result.ok) {
+      console.warn('EmailJS не отправил:', result);
+      return res.status(500).json({ error: 'email not sent' });
+    }
     res.json({ ok: true });
   } catch (e) {
     console.error('auth/email:', e);
@@ -159,7 +174,6 @@ app.get('/build/status', async (req, res) => {
   }
 });
 
-// ===== /build/download (берёт APK из GitHub Actions) =====
 app.get('/build/download', async (req, res) => {
   try {
     let runId = req.query.runId;
@@ -189,30 +203,6 @@ app.get('/build/download', async (req, res) => {
   }
 });
 
-// ===== Старый artifact.apk (убираем, но оставим на всякий) =====
-app.get('/artifact', (req, res) => {
-  const apk = path.join(__dirname, 'artifact.apk');
-  if (!fs.existsSync(apk) || fs.statSync(apk).size === 0) {
-    return res.status(404).send('Артефакт ещё не собран');
-  }
-  res.download(apk);
-});
-
-// ===== WebSocket =====
-const server = http.createServer(app);
-const wss = new WebSocketServer({ server, path: '/ws' });
-
-wss.on('connection', (ws) => {
-  console.log('WS connected');
-  ws.on('message', (data) => {
-    wss.clients.forEach((client) => {
-      if (client !== ws && client.readyState === 1) client.send(data);
-    });
-  });
-  ws.on('error', e => console.error('WS error:', e));
-  ws.on('close', () => console.log('WS closed'));
-});
-
 // ===== Запуск =====
 const PORT = process.env.PORT || 3000;
-server.listen(PORT, () => console.log('Remote Motion on port', PORT));
+app.listen(PORT, () => console.log('Remote Motion on port', PORT));
