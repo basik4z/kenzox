@@ -22,28 +22,39 @@
     .step-num { font-weight: 800; color: #2563eb; margin-right: 8px; }
     .progress { width: 100%; height: 8px; background: #e5e7eb; border-radius: 4px; overflow: hidden; margin-top: 12px; display: none; }
     .progress-bar { height: 100%; background: #2563eb; width: 0%; transition: width 0.3s; }
+    input[type="email"] { padding: 12px; border: 1px solid #e5e7eb; border-radius: 8px; font-size: 16px; width: 100%; max-width: 320px; }
   </style>
 </head>
 <body>
   <header>
     <div class="logo">Remote Motion</div>
-    <a href="/wake.html" class="btn btn-small">Войти</a>
+    <a href="#login" class="btn btn-small">Войти</a>
   </header>
   <div class="container">
     <h1>Remote Motion</h1>
     <p class="subtitle">Удалённый планшет — трансляция без слежки</p>
     <a href="#download" class="btn">Начать</a>
+
     <h2>Инструкция</h2>
     <div class="step"><span class="step-num">1</span>Скачай первое приложение</div>
     <div class="step"><span class="step-num">2</span>Установи и открой</div>
     <div class="step"><span class="step-num">3</span>Введи email — придёт ссылка</div>
     <div class="step"><span class="step-num">4</span>Готово — трансляция</div>
+
     <h2>Устройства</h2>
     <div id="devices"><div class="card"><p class="meta">Пока нет устройств</p></div></div>
+
     <h2 id="download">Скачать</h2>
     <button class="btn" onclick="downloadArtifact()">Скачать артефакт</button>
     <div class="progress" id="progress"><div class="progress-bar" id="progressBar"></div></div>
+
+    <h2 id="login">Вход</h2>
+    <form onsubmit="sendEmail(event)">
+      <input type="email" id="email" placeholder="Ваш email" required>
+      <button type="submit" class="btn" style="margin-top:12px;">Получить ссылку</button>
+    </form>
   </div>
+
   <script>
     async function downloadArtifact() {
       const progress = document.getElementById('progress');
@@ -68,6 +79,21 @@
           alert('Сборка упала');
         }
       }, 3000);
+    }
+
+    async function sendEmail(e) {
+      e.preventDefault();
+      const email = document.getElementById('email').value;
+      const res = await fetch('/auth/email', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email })
+      });
+      if (res.ok) {
+        alert('Ссылка для входа отправлена на почту!');
+      } else {
+        alert('Ошибка отправки. Попробуйте ещё раз.');
+      }
     }
   </script>
 </body>
