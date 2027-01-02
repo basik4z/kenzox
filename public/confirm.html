@@ -4,22 +4,21 @@
   <meta charset="UTF-8">
   <title>Подтверждение входа</title>
   <style>
-    body { font-family: system-ui, sans-serif; text-align: center; padding: 48px; }
+    body { font-family: -apple-system, sans-serif; text-align: center; padding: 48px; background: #0b0b0f; color: #fff; }
     .btn { padding: 12px 24px; border-radius: 10px; border: none; font-size: 16px; cursor: pointer; margin: 8px; }
-    .confirm { background: #16a34a; color: #fff; }
+    .confirm { background: #38bdf8; color: #000; }
     .deny { background: #dc2626; color: #fff; }
   </style>
 </head>
 <body>
   <h1>Подтвердите вход</h1>
   <p>Время: <span id="time"></span></p>
-  <p>IP: <span id="ip">определяется на сервере</span></p>
   <button class="btn confirm" onclick="confirmLogin()">Подтвердить</button>
   <button class="btn deny" onclick="denyLogin()">Отклонить</button>
   <script>
     document.getElementById('time').textContent = new Date().toLocaleString();
     function confirmLogin() { window.location.href = '/'; }
-    function denyLogin() { window.location.href = '/wake.html'; }
+    function denyLogin() { window.location.href = '/'; }
   </script>
 </body>
 </html>
