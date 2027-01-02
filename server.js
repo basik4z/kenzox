@@ -15,29 +15,17 @@ const EMAILJS_TEMPLATE_ID = process.env.EMAILJS_TEMPLATE_ID;
 const EMAILJS_PUBLIC_KEY = process.env.EMAILJS_PUBLIC_KEY;
 const EMAILJS_PRIVATE_KEY = process.env.EMAILJS_PRIVATE_KEY;
 
-console.log('ENV check:', {
-  service: !!EMAILJS_SERVICE_ID,
-  template: !!EMAILJS_TEMPLATE_ID,
-  publicKey: !!EMAILJS_PUBLIC_KEY,
-  privateKey: !!EMAILJS_PRIVATE_KEY
-});
-
-// ===== Хранилище =====
 const CODES_FILE = path.join(__dirname, 'codes.json');
 const DEVICES_FILE = path.join(__dirname, 'devices.json');
 
 function loadJson(file) {
-  try {
-    if (fs.existsSync(file)) return JSON.parse(fs.readFileSync(file, 'utf8'));
-  } catch (e) { console.error('loadJson:', e); }
+  try { if (fs.existsSync(file)) return JSON.parse(fs.readFileSync(file, 'utf8')); } catch {}
   return {};
 }
 function saveJson(file, data) {
-  try { fs.writeFileSync(file, JSON.stringify(data, null, 2)); }
-  catch (e) { console.error('saveJson:', e); }
+  try { fs.writeFileSync(file, JSON.stringify(data, null, 2)); } catch {}
 }
 
-// ===== EmailJS =====
 function sendEmail(toEmail, link) {
   return new Promise((resolve) => {
     if (!EMAILJS_SERVICE_ID || !EMAILJS_TEMPLATE_ID || !EMAILJS_PUBLIC_KEY) {
@@ -48,12 +36,7 @@ function sendEmail(toEmail, link) {
       template_id: EMAILJS_TEMPLATE_ID,
       user_id: EMAILJS_PUBLIC_KEY,
       accessToken: EMAILJS_PRIVATE_KEY,
-      template_params: {
-        to_email: toEmail,
-        link: link,
-        name: 'Remote Motion',
-        email: toEmail
-      }
+      template_params: { to_email: toEmail, link: link, name: 'Remote Motion', email: toEmail }
     });
     const req = https.request('https://api.emailjs.com/api/v1.0/email/send', {
       method: 'POST',
@@ -61,141 +44,109 @@ function sendEmail(toEmail, link) {
     }, (res) => {
       let body = '';
       res.on('data', c => body += c);
-      res.on('end', () => {
-        console.log('EmailJS:', res.statusCode, body);
-        resolve({ ok: res.statusCode === 200, status: res.statusCode, body });
-      });
+      res.on('end', () => resolve({ ok: res.statusCode === 200, status: res.statusCode, body }));
     });
-    req.on('error', (e) => { console.error('EmailJS req:', e); resolve({ ok: false, error: e.message }); });
+    req.on('error', (e) => resolve({ ok: false, error: e.message }));
     req.write(data);
     req.end();
   });
 }
 
-// ===== Keep-alive =====
 setInterval(() => console.log('keep-alive', new Date().toISOString()), 5 * 60 * 1000);
 
-// ===== /ping =====
-app.get('/ping', (req, res) => res.json({ ok: true, time: new Date().toISOString() }));
+app.get('/ping', (req, res) => res.json({ ok: true }));
 
-// ===== /auth/email =====
+// ===== Вход по email =====
 app.post('/auth/email', async (req, res) => {
   try {
     const { email } = req.body;
     if (!email || !email.includes('@')) return res.status(400).json({ error: 'email required' });
 
-    if (!EMAILJS_SERVICE_ID || !EMAILJS_TEMPLATE_ID || !EMAILJS_PUBLIC_KEY) {
-      return res.status(500).json({ error: 'EmailJS не настроен на сервере' });
-    }
-
     const token = crypto.randomBytes(32).toString('hex');
     const codes = loadJson(CODES_FILE);
-    codes[token] = { email, createdAt: Date.now() };
+    codes[token] = { email, confirmed: false, createdAt: Date.now() };
     saveJson(CODES_FILE, codes);
 
     const host = req.get('host');
-    const protocol = req.protocol;
-    const link = `${protocol}://${host}/confirm?token=${token}`;
+    const link = `${req.protocol}://${host}/confirm?token=${token}`;
     console.log('Ссылка:', link);
 
     const result = await sendEmail(email, link);
     if (!result.ok) {
-      return res.status(500).json({
-        error: 'EmailJS не отправил письмо',
-        status: result.status,
-        body: result.body || result.error
-      });
+      return res.status(500).json({ error: 'EmailJS не отправил письмо', status: result.status, body: result.body || result.error });
     }
-    res.json({ ok: true });
+    res.json({ ok: true, token });
   } catch (e) {
-    console.error('auth/email:', e);
     res.status(500).json({ error: e.message });
   }
 });
 
-// ===== /confirm =====
+// ===== Проверка статуса входа (для iPad) =====
+app.get('/auth/status', (req, res) => {
+  const { token } = req.query;
+  const codes = loadJson(CODES_FILE);
+  const entry = codes[token];
+  if (!entry) return res.json({ confirmed: false });
+  res.json({ confirmed: !!entry.confirmed, email: entry.email });
+});
+
+// ===== Подтверждение входа (по ссылке из письма) =====
 app.get('/confirm', (req, res) => {
-  try {
-    const { token } = req.query;
-    const codes = loadJson(CODES_FILE);
-    if (!codes[token]) return res.status(404).send('Ссылка недействительна');
-    res.sendFile(path.join(__dirname, 'public', 'confirm.html'));
-  } catch (e) {
-    console.error('confirm:', e);
-    res.status(500).send('Ошибка');
-  }
+  const { token } = req.query;
+  const codes = loadJson(CODES_FILE);
+  const entry = codes[token];
+  if (!entry) return res.status(404).send('Ссылка недействительна');
+  res.sendFile(path.join(__dirname, 'public', 'confirm.html'));
+});
+
+app.post('/auth/confirm', (req, res) => {
+  const { token } = req.body;
+  const codes = loadJson(CODES_FILE);
+  if (!codes[token]) return res.status(404).json({ error: 'not found' });
+  codes[token].confirmed = true;
+  saveJson(CODES_FILE, codes);
+  res.json({ ok: true });
 });
 
 // ===== Устройства =====
 app.post('/device/request', (req, res) => {
-  try {
-    const { email, model, width, height, diagonal } = req.body;
-    if (!email) return res.status(400).json({ error: 'email required' });
-
-    const devices = loadJson(DEVICES_FILE);
-    devices[email] = {
-      model, width, height, diagonal,
-      confirmed: false,
-      createdAt: Date.now()
-    };
-    saveJson(DEVICES_FILE, devices);
-
-    res.json({ ok: true });
-  } catch (e) {
-    res.status(500).json({ error: e.message });
-  }
+  const { email, model, width, height, diagonal } = req.body;
+  if (!email) return res.status(400).json({ error: 'email required' });
+  const devices = loadJson(DEVICES_FILE);
+  devices[email] = { model, width, height, diagonal, confirmed: false, createdAt: Date.now() };
+  saveJson(DEVICES_FILE, devices);
+  res.json({ ok: true });
 });
 
 app.get('/device/status', (req, res) => {
-  try {
-    const { email } = req.query;
-    const devices = loadJson(DEVICES_FILE);
-    const d = devices[email];
-    res.json({ confirmed: d ? d.confirmed : false });
-  } catch (e) {
-    res.status(500).json({ error: e.message });
-  }
+  const { email } = req.query;
+  const devices = loadJson(DEVICES_FILE);
+  const d = devices[email];
+  res.json({ confirmed: d ? d.confirmed : false });
 });
 
 app.post('/device/confirm', (req, res) => {
-  try {
-    const { email } = req.body;
-    const devices = loadJson(DEVICES_FILE);
-    if (devices[email]) {
-      devices[email].confirmed = true;
-      saveJson(DEVICES_FILE, devices);
-      res.json({ ok: true });
-    } else {
-      res.status(404).json({ error: 'not found' });
-    }
-  } catch (e) {
-    res.status(500).json({ error: e.message });
+  const { email } = req.body;
+  const devices = loadJson(DEVICES_FILE);
+  if (devices[email]) {
+    devices[email].confirmed = true;
+    saveJson(DEVICES_FILE, devices);
+    res.json({ ok: true });
+  } else {
+    res.status(404).json({ error: 'not found' });
   }
 });
 
-app.get('/devices', (req, res) => {
-  try {
-    res.json(loadJson(DEVICES_FILE));
-  } catch (e) {
-    res.status(500).json({ error: e.message });
-  }
-});
+app.get('/devices', (req, res) => res.json(loadJson(DEVICES_FILE)));
 
-// ===== HTTP + WebSocket =====
+// ===== WebSocket =====
 const server = http.createServer(app);
 const wss = new WebSocketServer({ server, path: '/ws' });
-
-wss.on('connection', (ws, req) => {
-  console.log('WS connected', req.url);
+wss.on('connection', (ws) => {
   ws.on('message', (data) => {
-    wss.clients.forEach((client) => {
-      if (client !== ws && client.readyState === 1) client.send(data);
-    });
+    wss.clients.forEach((c) => { if (c !== ws && c.readyState === 1) c.send(data); });
   });
-  ws.on('error', (e) => console.error('WS error:', e));
-  ws.on('close', () => console.log('WS closed'));
 });
 
-// ===== Запуск =====
 const PORT = process.env.PORT || 3000;
 server.listen(PORT, () => console.log('Remote Motion on port', PORT));
