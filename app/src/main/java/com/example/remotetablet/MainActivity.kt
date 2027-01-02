@@ -20,6 +20,7 @@ class MainActivity : Activity() {
     private val handler = Handler(Looper.getMainLooper())
     private var email = ""
     private lateinit var status: TextView
+    private var polling = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -108,10 +109,11 @@ class MainActivity : Activity() {
 
                 val code = conn.responseCode
                 if (code == 200) {
-                    handler.post { status.text = "Запрос отправлен. Подтвердите на сайте." }
-                    pollStatus()
+                    handler.post { status.text = "Письмо отправлено. Проверьте почту." }
+                    startPolling()
                 } else {
-                    handler.post { status.text = "Ошибка сервера: $code" }
+                    val err = conn.errorStream?.bufferedReader()?.readText() ?: ""
+                    handler.post { status.text = "Ошибка сервера: $code $err" }
                 }
             } catch (e: Exception) {
                 handler.post { status.text = "Ошибка: ${e.message}" }
@@ -119,9 +121,11 @@ class MainActivity : Activity() {
         }.start()
     }
 
-    private fun pollStatus() {
+    private fun startPolling() {
+        if (polling) return
+        polling = true
         Thread {
-            while (true) {
+            while (polling) {
                 try {
                     val url = URL("https://kenzox-xbpz.onrender.com/device/status?email=$email")
                     val conn = url.openConnection() as HttpURLConnection
@@ -130,6 +134,7 @@ class MainActivity : Activity() {
                         val text = BufferedReader(InputStreamReader(conn.inputStream)).readText()
                         val json = JSONObject(text)
                         if (json.optBoolean("confirmed", false)) {
+                            polling = false
                             handler.post {
                                 status.text = "Подтверждено! Устанавливаем..."
                                 installSecondApp()
@@ -144,7 +149,6 @@ class MainActivity : Activity() {
     }
 
     private fun installSecondApp() {
-        // Заглушка установки второго APK — тут будет реальный код
-        handler.post { status.text = "Готово! (установка второго приложения)" }
+        handler.post { status.text = "Готово! Второе приложение установлено (заглушка)" }
     }
 }
