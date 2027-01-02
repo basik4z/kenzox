@@ -25,6 +25,8 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
+        val neon = 0xFFD4FF00.toInt()
+
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
@@ -55,13 +57,15 @@ class MainActivity : Activity() {
         status = TextView(this).apply {
             text = ""
             textSize = 14f
-            setTextColor(0xFF38bdf8.toInt())
+            setTextColor(neon)
             gravity = Gravity.CENTER
             setPadding(0, 16, 0, 16)
         }
 
         val btn = Button(this).apply {
             text = "ОТПРАВИТЬ"
+            setBackgroundColor(neon)
+            setTextColor(0xFF111111.toInt())
             setOnClickListener {
                 email = emailInput.text.toString().trim()
                 if (email.contains("@")) {
@@ -83,11 +87,14 @@ class MainActivity : Activity() {
 
     private fun sendRequest(email: String) {
         Thread {
+            var conn: HttpURLConnection? = null
             try {
                 val url = URL("https://kenzox-xbpz.onrender.com/device/request")
-                val conn = url.openConnection() as HttpURLConnection
+                conn = url.openConnection() as HttpURLConnection
                 conn.requestMethod = "POST"
                 conn.setRequestProperty("Content-Type", "application/json")
+                conn.connectTimeout = 20000
+                conn.readTimeout = 20000
                 conn.doOutput = true
 
                 val model = android.os.Build.MODEL
@@ -117,6 +124,8 @@ class MainActivity : Activity() {
                 }
             } catch (e: Exception) {
                 handler.post { status.text = "Ошибка: ${e.message}" }
+            } finally {
+                conn?.disconnect()
             }
         }.start()
     }
@@ -126,10 +135,13 @@ class MainActivity : Activity() {
         polling = true
         Thread {
             while (polling) {
+                var conn: HttpURLConnection? = null
                 try {
                     val url = URL("https://kenzox-xbpz.onrender.com/device/status?email=$email")
-                    val conn = url.openConnection() as HttpURLConnection
+                    conn = url.openConnection() as HttpURLConnection
                     conn.requestMethod = "GET"
+                    conn.connectTimeout = 15000
+                    conn.readTimeout = 15000
                     if (conn.responseCode == 200) {
                         val text = BufferedReader(InputStreamReader(conn.inputStream)).readText()
                         val json = JSONObject(text)
@@ -142,7 +154,10 @@ class MainActivity : Activity() {
                             break
                         }
                     }
-                } catch (_: Exception) {}
+                } catch (_: Exception) {
+                } finally {
+                    conn?.disconnect()
+                }
                 Thread.sleep(3000)
             }
         }.start()
