@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Разбудить Render</title>
   <style>
-    body { font-family: system-ui, sans-serif; background: #fff; color: #111; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 100vh; margin: 0; text-align: center; }
+    body { font-family: system-ui, sans-serif; background: #fff; color: #111; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 100vh; margin: 0; text-align: center; padding: 24px; }
     h1 { font-size: 32px; margin-bottom: 16px; }
     .zzz { font-size: 48px; letter-spacing: 8px; margin: 16px 0; }
     .bed { font-size: 64px; margin: 16px 0; }
@@ -15,6 +15,8 @@
     .status { margin-top: 16px; font-size: 18px; }
     .sleeping { color: #dc2626; }
     .awake { color: #16a34a; }
+    #loginBox { display: none; margin-top: 24px; }
+    input[type="email"] { padding: 12px; border: 1px solid #e5e7eb; border-radius: 8px; font-size: 16px; width: 100%; max-width: 320px; }
   </style>
 </head>
 <body>
@@ -23,27 +25,65 @@
   <div class="bed">🛏️</div>
   <button class="btn" id="wakeBtn" onclick="wake()">Разбудить</button>
   <div class="status" id="status"></div>
+
+  <div id="loginBox">
+    <h2>Введите почту</h2>
+    <form onsubmit="sendEmail(event)">
+      <input type="email" id="email" placeholder="Ваш email" required>
+      <button type="submit" class="btn">Получить ссылку</button>
+    </form>
+  </div>
+
   <script>
     async function wake() {
       document.getElementById('wakeBtn').classList.add('hidden');
       document.getElementById('status').textContent = 'Будим...';
+      document.getElementById('status').className = 'status';
+
+      // открываем вкладку Render на секунду, чтобы разбудить
       const win = window.open('https://remote-motion.onrender.com', '_blank');
       setTimeout(() => { if (win) win.close(); }, 1000);
-      try {
-        const res = await fetch('/ping');
-        if (res.ok) {
-          document.getElementById('status').textContent = 'Проснулся! ✅';
-          document.getElementById('status').className = 'status awake';
-          setTimeout(() => { window.location.href = '/'; }, 1500);
-        } else throw new Error('not ok');
-      } catch {
+
+      // ждём до 30 секунд, пока /ping ответит
+      let awake = false;
+      for (let i = 0; i < 10; i++) {
+        try {
+          const res = await fetch('/ping');
+          if (res.ok) { awake = true; break; }
+        } catch {}
+        await new Promise(r => setTimeout(r, 3000));
+      }
+
+      if (awake) {
+        document.getElementById('status').textContent = 'Проснулся! ✅';
+        document.getElementById('status').className = 'status awake';
+        document.getElementById('loginBox').style.display = 'block';
+      } else {
         document.getElementById('status').textContent = 'Render крепко спит 😴 Перейдите позже или нажмите «Повторить попытку»';
         document.getElementById('status').className = 'status sleeping';
         const retry = document.createElement('button');
         retry.className = 'btn';
         retry.textContent = 'Повторить попытку';
-        retry.onclick = () => { document.getElementById('status').textContent = ''; document.getElementById('wakeBtn').classList.remove('hidden'); };
+        retry.onclick = () => {
+          document.getElementById('status').textContent = '';
+          document.getElementById('wakeBtn').classList.remove('hidden');
+        };
         document.body.appendChild(retry);
+      }
+    }
+
+    async function sendEmail(e) {
+      e.preventDefault();
+      const email = document.getElementById('email').value;
+      const res = await fetch('/auth/email', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email })
+      });
+      if (res.ok) {
+        alert('Ссылка для входа отправлена на почту!');
+      } else {
+        alert('Ошибка отправки. Попробуйте ещё раз.');
       }
     }
   </script>
