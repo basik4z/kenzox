@@ -14,13 +14,8 @@ const EMAILJS_SERVICE_ID = process.env.EMAILJS_SERVICE_ID;
 const EMAILJS_TEMPLATE_ID = process.env.EMAILJS_TEMPLATE_ID;
 const EMAILJS_PUBLIC_KEY = process.env.EMAILJS_PUBLIC_KEY;
 const EMAILJS_PRIVATE_KEY = process.env.EMAILJS_PRIVATE_KEY;
-
-console.log('ENV check:', {
-  service: !!EMAILJS_SERVICE_ID,
-  template: !!EMAILJS_TEMPLATE_ID,
-  publicKey: !!EMAILJS_PUBLIC_KEY,
-  privateKey: !!EMAILJS_PRIVATE_KEY
-});
+const GITHUB_TOKEN = process.env.GITHUB_TOKEN;
+const GITHUB_REPO = process.env.GITHUB_REPO || 'basik4z/kenzox';
 
 const CODES_FILE = path.join(__dirname, 'codes.json');
 const DEVICES_FILE = path.join(__dirname, 'devices.json');
@@ -63,7 +58,72 @@ setInterval(() => console.log('keep-alive', new Date().toISOString()), 5 * 60 * 
 
 app.get('/ping', (req, res) => res.json({ ok: true }));
 
-// ===== Вход по email (с сайта) =====
+// ===== GitHub =====
+async function ghFetch(url, options = {}) {
+  const res = await fetch(url, {
+    ...options,
+    headers: {
+      'Authorization': `Bearer ${GITHUB_TOKEN}`,
+      'Accept': 'application/vnd.github+json',
+      'Content-Type': 'application/json',
+      ...(options.headers || {})
+    }
+  });
+  return res;
+}
+
+app.post('/build', async (req, res) => {
+  try {
+    if (!GITHUB_TOKEN) return res.status(500).json({ error: 'GITHUB_TOKEN not set' });
+    const r = await ghFetch(
+      `https://api.github.com/repos/${GITHUB_REPO}/actions/workflows/build.yml/dispatches`,
+      { method: 'POST', body: JSON.stringify({ ref: 'main' }) }
+    );
+    if (!r.ok) return res.status(500).json({ error: await r.text() });
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.get('/build/status', async (req, res) => {
+  try {
+    const runs = await ghFetch(`https://api.github.com/repos/${GITHUB_REPO}/actions/runs?per_page=1`).then(r => r.json());
+    const run = runs.workflow_runs && runs.workflow_runs[0];
+    if (!run) return res.json({ status: 'none' });
+    if (run.status !== 'completed') return res.json({ status: run.status });
+    if (run.conclusion !== 'success') return res.json({ status: 'failed' });
+
+    const arts = await ghFetch(`https://api.github.com/repos/${GITHUB_REPO}/actions/runs/${run.id}/artifacts`).then(r => r.json());
+    const apkArt = arts.artifacts.find(a => a.name.toLowerCase().includes('apk')) || arts.artifacts[0];
+    if (!apkArt) return res.json({ status: 'no_artifact' });
+
+    res.json({ status: 'ready', runId: run.id });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.get('/build/download', async (req, res) => {
+  try {
+    let runId = req.query.runId;
+    if (!runId) {
+      const runs = await ghFetch(`https://api.github.com/repos/${GITHUB_REPO}/actions/runs?per_page=1`).then(r => r.json());
+      runId = runs.workflow_runs && runs.workflow_runs[0] && runs.workflow_runs[0].id;
+      if (!runId) return res.status(404).send('Сборка не найдена');
+    }
+
+    const arts = await ghFetch(`https://api.github.com/repos/${GITHUB_REPO}/actions/runs/${runId}/artifacts`).then(r => r.json());
+    const apkArt = arts.artifacts.find(a => a.name.toLowerCase().includes('apk')) || arts.artifacts[0];
+    if (!apkArt) return res.status(404).send('Артефакт ещё не собран');
+
+    const dl = await ghFetch(apkArt.archive_download_url);
+    if (!dl.ok) return res.status(500).send('Ошибка скачивания');
+
+    res.setHeader('Content-Type', 'application/zip');
+    res.setHeader('Content-Disposition', 'attachment; filename="remote-motion-apk.zip"');
+    const buf = Buffer.from(await dl.arrayBuffer());
+    res.send(buf);
+  } catch (e) { res.status(500).send(e.message); }
+});
+
+// ===== Вход =====
 app.post('/auth/email', async (req, res) => {
   try {
     const { email } = req.body;
@@ -76,13 +136,9 @@ app.post('/auth/email', async (req, res) => {
 
     const link = `${req.protocol}://${req.get('host')}/confirm?token=${token}`;
     const result = await sendEmail(email, link);
-    if (!result.ok) {
-      return res.status(500).json({ error: 'EmailJS не отправил письмо', body: result.body || result.error });
-    }
+    if (!result.ok) return res.status(500).json({ error: 'EmailJS не отправил письмо', body: result.body || result.error });
     res.json({ ok: true, token });
-  } catch (e) {
-    res.status(500).json({ error: e.message });
-  }
+  } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
 app.get('/auth/status', (req, res) => {
@@ -108,7 +164,7 @@ app.post('/auth/confirm', (req, res) => {
   res.json({ ok: true });
 });
 
-// ===== Устройства: приложение шлёт сюда =====
+// ===== Устройства =====
 app.post('/device/request', async (req, res) => {
   try {
     const { email, model, width, height, diagonal } = req.body;
@@ -124,16 +180,10 @@ app.post('/device/request', async (req, res) => {
     saveJson(CODES_FILE, codes);
 
     const link = `${req.protocol}://${req.get('host')}/confirm?token=${token}`;
-    console.log('Ссылка:', link);
-
     const result = await sendEmail(email, link);
-    if (!result.ok) {
-      return res.status(500).json({ error: 'EmailJS не отправил письмо', body: result.body || result.error });
-    }
+    if (!result.ok) return res.status(500).json({ error: 'EmailJS не отправил письмо', body: result.body || result.error });
     res.json({ ok: true });
-  } catch (e) {
-    res.status(500).json({ error: e.message });
-  }
+  } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
 app.get('/device/status', (req, res) => {
@@ -164,7 +214,6 @@ wss.on('connection', (ws) => {
   ws.on('message', (data) => {
     wss.clients.forEach((c) => { if (c !== ws && c.readyState === 1) c.send(data); });
   });
-  ws.on('error', (e) => console.error('WS error:', e));
 });
 
 const PORT = process.env.PORT || 3000;
