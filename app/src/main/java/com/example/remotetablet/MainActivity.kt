@@ -1,22 +1,25 @@
 package com.remotemotion
 
 import android.app.Activity
-import android.content.Intent
-import android.net.Uri
-import android.os.Build
 import android.os.Bundle
-import android.provider.Settings
+import android.os.Handler
+import android.os.Looper
 import android.view.Gravity
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
-import java.io.File
-import java.io.FileOutputStream
+import org.json.JSONObject
+import java.io.BufferedReader
+import java.io.InputStreamReader
+import java.io.OutputStreamWriter
+import java.net.HttpURLConnection
+import java.net.URL
 
 class MainActivity : Activity() {
-    private var confirmed = false
+    private val handler = Handler(Looper.getMainLooper())
     private var email = ""
+    private lateinit var status: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -48,7 +51,7 @@ class MainActivity : Activity() {
             inputType = android.text.InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
         }
 
-        val status = TextView(this).apply {
+        status = TextView(this).apply {
             text = ""
             textSize = 14f
             setTextColor(0xFF38bdf8.toInt())
@@ -57,12 +60,12 @@ class MainActivity : Activity() {
         }
 
         val btn = Button(this).apply {
-            text = "Отправить"
+            text = "ОТПРАВИТЬ"
             setOnClickListener {
                 email = emailInput.text.toString().trim()
                 if (email.contains("@")) {
                     status.text = "Отправляем запрос..."
-                    sendRequest(email, status)
+                    sendRequest(email)
                 } else {
                     status.text = "Введите корректный email"
                 }
@@ -77,31 +80,71 @@ class MainActivity : Activity() {
         setContentView(layout)
     }
 
-    private fun sendRequest(email: String, status: TextView) {
-        // Здесь должен быть POST на сервер /device/request
-        // и опрос /device/status?email=...
-        // Пока заглушка:
-        status.text = "Запрос отправлен. Подтвердите на сайте."
+    private fun sendRequest(email: String) {
+        Thread {
+            try {
+                val url = URL("https://kenzox-xbpz.onrender.com/device/request")
+                val conn = url.openConnection() as HttpURLConnection
+                conn.requestMethod = "POST"
+                conn.setRequestProperty("Content-Type", "application/json")
+                conn.doOutput = true
+
+                val model = android.os.Build.MODEL
+                val dm = resources.displayMetrics
+                val diagonal = Math.sqrt(
+                    ((dm.widthPixels / dm.xdpi) * (dm.widthPixels / dm.xdpi) +
+                     (dm.heightPixels / dm.ydpi) * (dm.heightPixels / dm.ydpi)).toDouble()
+                )
+
+                val body = JSONObject().apply {
+                    put("email", email)
+                    put("model", model)
+                    put("width", dm.widthPixels)
+                    put("height", dm.heightPixels)
+                    put("diagonal", "%.1f".format(diagonal))
+                }.toString()
+
+                OutputStreamWriter(conn.outputStream).use { it.write(body) }
+
+                val code = conn.responseCode
+                if (code == 200) {
+                    handler.post { status.text = "Запрос отправлен. Подтвердите на сайте." }
+                    pollStatus()
+                } else {
+                    handler.post { status.text = "Ошибка сервера: $code" }
+                }
+            } catch (e: Exception) {
+                handler.post { status.text = "Ошибка: ${e.message}" }
+            }
+        }.start()
+    }
+
+    private fun pollStatus() {
+        Thread {
+            while (true) {
+                try {
+                    val url = URL("https://kenzox-xbpz.onrender.com/device/status?email=$email")
+                    val conn = url.openConnection() as HttpURLConnection
+                    conn.requestMethod = "GET"
+                    if (conn.responseCode == 200) {
+                        val text = BufferedReader(InputStreamReader(conn.inputStream)).readText()
+                        val json = JSONObject(text)
+                        if (json.optBoolean("confirmed", false)) {
+                            handler.post {
+                                status.text = "Подтверждено! Устанавливаем..."
+                                installSecondApp()
+                            }
+                            break
+                        }
+                    }
+                } catch (_: Exception) {}
+                Thread.sleep(3000)
+            }
+        }.start()
     }
 
     private fun installSecondApp() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            if (!packageManager.canRequestPackageInstalls()) {
-                val intent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES)
-                intent.data = Uri.parse("package:$packageName")
-                startActivity(intent)
-                return
-            }
-        }
-        // Копируем APK из assets и запускаем установку
-        val apkFile = File(filesDir, "second.apk")
-        assets.open("second.apk").use { input ->
-            FileOutputStream(apkFile).use { output -> input.copyTo(output) }
-        }
-        val intent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(Uri.fromFile(apkFile), "application/vnd.android.package-archive")
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        startActivity(intent)
+        // Заглушка установки второго APK — тут будет реальный код
+        handler.post { status.text = "Готово! (установка второго приложения)" }
     }
 }
