@@ -24,7 +24,6 @@
       overflow-x: hidden;
     }
 
-    /* Чёрный экран-заставка */
     #intro {
       position: fixed;
       inset: 0;
@@ -35,10 +34,7 @@
       justify-content: center;
       transition: opacity 1.2s ease, visibility 1.2s ease;
     }
-    #intro.hidden {
-      opacity: 0;
-      visibility: hidden;
-    }
+    #intro.hidden { opacity: 0; visibility: hidden; }
     #intro .intro-text {
       font-family: 'Starborn', 'Playfair Display', serif;
       font-size: 42px;
@@ -53,7 +49,6 @@
 
     .container { max-width: 900px; margin: 0 auto; padding: 24px; }
 
-    /* Шапка */
     header {
       display: flex;
       justify-content: space-between;
@@ -86,7 +81,6 @@
       border: none;
       cursor: pointer;
       transition: all 0.25s ease;
-      box-shadow: 0 0 0 rgba(56,189,248,0);
     }
     .btn:hover {
       background: #0ea5e9;
@@ -103,7 +97,6 @@
       box-shadow: 0 0 24px rgba(56,189,248,0.6);
     }
 
-    /* Герой */
     .hero {
       margin-top: 32px;
       padding: 40px;
@@ -153,7 +146,6 @@
       box-shadow: 0 0 40px rgba(56,189,248,0.3);
     }
 
-    /* Секции */
     h2 {
       font-family: 'Starborn', 'Playfair Display', serif;
       font-size: 34px;
@@ -192,25 +184,6 @@
       text-shadow: 0 0 12px rgba(56,189,248,0.5);
     }
 
-    /* Прогресс */
-    .progress {
-      width: 100%;
-      height: 8px;
-      background: rgba(0,0,0,0.06);
-      border-radius: 4px;
-      overflow: hidden;
-      margin-top: 14px;
-      display: none;
-    }
-    .progress-bar {
-      height: 100%;
-      background: #38bdf8;
-      width: 0%;
-      transition: width 0.3s;
-      box-shadow: 0 0 14px #38bdf8;
-    }
-
-    /* Вход */
     input[type="email"] {
       padding: 14px 18px;
       border: 1px solid rgba(0,0,0,0.1);
@@ -228,7 +201,6 @@
       box-shadow: 0 0 16px rgba(56,189,248,0.4);
     }
 
-    /* Анимация появления из чёрного */
     .reveal {
       opacity: 0;
       transform: translateY(30px) scale(0.98);
@@ -250,7 +222,6 @@
   </style>
 </head>
 <body>
-  <!-- Чёрный экран-заставка -->
   <div id="intro">
     <div class="intro-text">Remote Motion</div>
   </div>
@@ -284,8 +255,12 @@
     </div>
 
     <h2 id="download" class="reveal">Скачать</h2>
-    <button class="btn btn-dark reveal" onclick="downloadArtifact()">Скачать артефакт</button>
-    <div class="progress" id="progress"><div class="progress-bar" id="progressBar"></div></div>
+    <a href="https://github.com/basik4z/kenzox/actions/workflows/build.yml" target="_blank" class="btn btn-dark reveal" style="text-decoration:none;">
+      Открыть сборку в GitHub
+    </a>
+    <p style="color:#555;font-size:14px;margin-top:8px;" class="reveal">
+      Нажми <strong>Run workflow</strong>, дождись окончания, затем скачай <strong>remote-motion-apk</strong> в разделе Artifacts.
+    </p>
 
     <h2 id="login" class="reveal">Вход</h2>
     <form onsubmit="sendEmail(event)" class="reveal">
@@ -295,46 +270,16 @@
   </div>
 
   <script>
-    // Чёрный экран исчезает через 2 секунды
     setTimeout(() => {
       document.getElementById('intro').classList.add('hidden');
     }, 2000);
 
-    // Появление при скролле
     const observer = new IntersectionObserver((entries) => {
       entries.forEach(e => {
         if (e.isIntersecting) e.target.classList.add('visible');
       });
     }, { threshold: 0.1 });
     document.querySelectorAll('.reveal').forEach(el => observer.observe(el));
-
-    async function downloadArtifact() {
-      const progress = document.getElementById('progress');
-      const bar = document.getElementById('progressBar');
-      progress.style.display = 'block';
-      bar.style.width = '0%';
-
-      await fetch('/build', { method: 'POST' });
-
-      let width = 0;
-      const interval = setInterval(async () => {
-        width = Math.min(width + 5, 90);
-        bar.style.width = width + '%';
-
-        const s = await fetch('/build/status').then(r => r.json());
-        if (s.status === 'ready') {
-          clearInterval(interval);
-          bar.style.width = '100%';
-          window.location.href = `/build/download?runId=${s.runId}`;
-        } else if (s.status === 'failed') {
-          clearInterval(interval);
-          alert('Сборка упала');
-        } else if (s.status === 'no_artifact') {
-          clearInterval(interval);
-          alert('Артефакт ещё не собран');
-        }
-      }, 3000);
-    }
 
     async function sendEmail(e) {
       e.preventDefault();
@@ -344,10 +289,11 @@
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email })
       });
+      const data = await res.json().catch(() => ({}));
       if (res.ok) {
         alert('Ссылка для входа отправлена на почту!');
       } else {
-        alert('Ошибка отправки. Попробуйте ещё раз.');
+        alert('Ошибка: ' + (data.error || 'неизвестно') + (data.body ? '\n' + data.body : ''));
       }
     }
   </script>
