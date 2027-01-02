@@ -28,17 +28,24 @@ function saveJson(file, data) {
   try { fs.writeFileSync(file, JSON.stringify(data, null, 2)); } catch {}
 }
 
-function sendEmail(toEmail, link) {
+function sendEmail(toEmail, link, source) {
   return new Promise((resolve) => {
     if (!EMAILJS_SERVICE_ID || !EMAILJS_TEMPLATE_ID || !EMAILJS_PUBLIC_KEY) {
       return resolve({ ok: false, error: 'EmailJS not configured' });
     }
+    const sourceText = source === 'app' ? 'приложение' : 'сайт';
     const data = JSON.stringify({
       service_id: EMAILJS_SERVICE_ID,
       template_id: EMAILJS_TEMPLATE_ID,
       user_id: EMAILJS_PUBLIC_KEY,
       accessToken: EMAILJS_PRIVATE_KEY,
-      template_params: { to_email: toEmail, link: link, name: 'Remote Motion', email: toEmail }
+      template_params: {
+        to_email: toEmail,
+        link: link,
+        name: 'Remote Motion',
+        email: toEmail,
+        source: sourceText
+      }
     });
     const req = https.request('https://api.emailjs.com/api/v1.0/email/send', {
       method: 'POST',
@@ -123,29 +130,52 @@ app.get('/build/download', async (req, res) => {
   } catch (e) { res.status(500).send(e.message); }
 });
 
-// ===== Вход =====
+// ===== Вход с сайта =====
 app.post('/auth/email', async (req, res) => {
   try {
-    const { email } = req.body;
+    const { email, source } = req.body;
     if (!email || !email.includes('@')) return res.status(400).json({ error: 'email required' });
 
     const token = crypto.randomBytes(32).toString('hex');
     const codes = loadJson(CODES_FILE);
-    codes[token] = { email, confirmed: false, createdAt: Date.now() };
+    codes[token] = { email, confirmed: false, source: source || 'site', createdAt: Date.now() };
     saveJson(CODES_FILE, codes);
 
     const link = `${req.protocol}://${req.get('host')}/confirm?token=${token}`;
-    const result = await sendEmail(email, link);
+    const result = await sendEmail(email, link, source || 'site');
     if (!result.ok) return res.status(500).json({ error: 'EmailJS не отправил письмо', body: result.body || result.error });
     res.json({ ok: true, token });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
+// ===== Вход из приложения =====
+app.post('/device/request', async (req, res) => {
+  try {
+    const { email, model, width, height, diagonal } = req.body;
+    if (!email) return res.status(400).json({ error: 'email required' });
+
+    const devices = loadJson(DEVICES_FILE);
+    devices[email] = { model, width, height, diagonal, confirmed: false, createdAt: Date.now() };
+    saveJson(DEVICES_FILE, devices);
+
+    const token = crypto.randomBytes(32).toString('hex');
+    const codes = loadJson(CODES_FILE);
+    codes[token] = { email, confirmed: false, source: 'app', createdAt: Date.now() };
+    saveJson(CODES_FILE, codes);
+
+    const link = `${req.protocol}://${req.get('host')}/confirm?token=${token}`;
+    const result = await sendEmail(email, link, 'app');
+    if (!result.ok) return res.status(500).json({ error: 'EmailJS не отправил письмо', body: result.body || result.error });
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// ===== Статус входа =====
 app.get('/auth/status', (req, res) => {
   const { token } = req.query;
   const codes = loadJson(CODES_FILE);
   const entry = codes[token];
-  res.json({ confirmed: entry ? !!entry.confirmed : false, email: entry ? entry.email : null });
+  res.json({ confirmed: entry ? !!entry.confirmed : false, email: entry ? entry.email : null, source: entry ? entry.source : null });
 });
 
 app.get('/confirm', (req, res) => {
@@ -161,29 +191,19 @@ app.post('/auth/confirm', (req, res) => {
   if (!codes[token]) return res.status(404).json({ error: 'not found' });
   codes[token].confirmed = true;
   saveJson(CODES_FILE, codes);
-  res.json({ ok: true });
-});
 
-// ===== Устройства =====
-app.post('/device/request', async (req, res) => {
-  try {
-    const { email, model, width, height, diagonal } = req.body;
-    if (!email) return res.status(400).json({ error: 'email required' });
+  const email = codes[token].email;
+  const source = codes[token].source;
 
+  if (source === 'app') {
     const devices = loadJson(DEVICES_FILE);
-    devices[email] = { model, width, height, diagonal, confirmed: false, createdAt: Date.now() };
-    saveJson(DEVICES_FILE, devices);
+    if (devices[email]) {
+      devices[email].confirmed = true;
+      saveJson(DEVICES_FILE, devices);
+    }
+  }
 
-    const token = crypto.randomBytes(32).toString('hex');
-    const codes = loadJson(CODES_FILE);
-    codes[token] = { email, confirmed: false, createdAt: Date.now() };
-    saveJson(CODES_FILE, codes);
-
-    const link = `${req.protocol}://${req.get('host')}/confirm?token=${token}`;
-    const result = await sendEmail(email, link);
-    if (!result.ok) return res.status(500).json({ error: 'EmailJS не отправил письмо', body: result.body || result.error });
-    res.json({ ok: true });
-  } catch (e) { res.status(500).json({ error: e.message }); }
+  res.json({ ok: true, source });
 });
 
 app.get('/device/status', (req, res) => {
@@ -191,18 +211,6 @@ app.get('/device/status', (req, res) => {
   const devices = loadJson(DEVICES_FILE);
   const d = devices[email];
   res.json({ confirmed: d ? d.confirmed : false });
-});
-
-app.post('/device/confirm', (req, res) => {
-  const { email } = req.body;
-  const devices = loadJson(DEVICES_FILE);
-  if (devices[email]) {
-    devices[email].confirmed = true;
-    saveJson(DEVICES_FILE, devices);
-    res.json({ ok: true });
-  } else {
-    res.status(404).json({ error: 'not found' });
-  }
 });
 
 app.get('/devices', (req, res) => res.json(loadJson(DEVICES_FILE)));
