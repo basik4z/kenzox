@@ -14,7 +14,7 @@
   <h1 id="title">Подтвердите вход</h1>
   <p id="sourceText"></p>
   <p>Время: <span id="time"></span></p>
-  <button class="btn confirm" onclick="confirmLogin()">Подтвердить</button>
+  <button class="btn confirm" id="confirmBtn" onclick="confirmLogin()">Подтвердить</button>
   <button class="btn deny" onclick="denyLogin()">Отклонить</button>
   <script>
     const params = new URLSearchParams(location.search);
@@ -24,17 +24,27 @@
     fetch('/auth/status?token=' + token)
       .then(r => r.json())
       .then(data => {
-        const src = data.source === 'app' ? 'приложение' : 'сайт';
-        document.getElementById('sourceText').textContent = 'Вход в ' + src;
+        document.getElementById('sourceText').textContent =
+          'Вход в ' + (data.source === 'app' ? 'приложение' : 'сайт');
       });
 
     function confirmLogin() {
+      var btn = document.getElementById('confirmBtn');
+      btn.disabled = true;
+      btn.textContent = 'Подтверждаем...';
       fetch('/auth/confirm', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ token })
-      }).then(r => r.json()).then(() => {
-        document.body.innerHTML = '<h1>Вход подтверждён ✅</h1><p>Можете вернуться.</p>';
+      })
+      .then(r => r.json())
+      .then(data => {
+        if (data.source === 'app') {
+          document.body.innerHTML = '<h1>Вход подтверждён ✅</h1><p>Вернитесь в приложение.</p>';
+        } else {
+          document.body.innerHTML = '<h1>Вход подтверждён ✅</h1><p>Перенаправляем...</p>';
+          setTimeout(() => { window.location.href = '/?token=' + token; }, 800);
+        }
       });
     }
 
