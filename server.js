@@ -10,6 +10,7 @@ const app = express();
 app.use(express.json());
 app.use(express.static(path.join(__dirname, 'public')));
 
+// ===== Конфиг =====
 const EMAILJS_SERVICE_ID = process.env.EMAILJS_SERVICE_ID;
 const EMAILJS_TEMPLATE_ID = process.env.EMAILJS_TEMPLATE_ID;
 const EMAILJS_PUBLIC_KEY = process.env.EMAILJS_PUBLIC_KEY;
@@ -21,13 +22,17 @@ const CODES_FILE = path.join(__dirname, 'codes.json');
 const DEVICES_FILE = path.join(__dirname, 'devices.json');
 
 function loadJson(file) {
-  try { if (fs.existsSync(file)) return JSON.parse(fs.readFileSync(file, 'utf8')); } catch {}
+  try {
+    if (fs.existsSync(file)) return JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch (e) { console.error('loadJson:', e); }
   return {};
 }
 function saveJson(file, data) {
-  try { fs.writeFileSync(file, JSON.stringify(data, null, 2)); } catch {}
+  try { fs.writeFileSync(file, JSON.stringify(data, null, 2)); }
+  catch (e) { console.error('saveJson:', e); }
 }
 
+// ===== EmailJS =====
 function sendEmail(toEmail, link, source) {
   return new Promise((resolve) => {
     if (!EMAILJS_SERVICE_ID || !EMAILJS_TEMPLATE_ID || !EMAILJS_PUBLIC_KEY) {
@@ -53,19 +58,24 @@ function sendEmail(toEmail, link, source) {
     }, (res) => {
       let body = '';
       res.on('data', c => body += c);
-      res.on('end', () => resolve({ ok: res.statusCode === 200, status: res.statusCode, body }));
+      res.on('end', () => {
+        console.log('EmailJS:', res.statusCode, body);
+        resolve({ ok: res.statusCode === 200, status: res.statusCode, body });
+      });
     });
-    req.on('error', (e) => resolve({ ok: false, error: e.message }));
+    req.on('error', (e) => { console.error('EmailJS req:', e); resolve({ ok: false, error: e.message }); });
     req.write(data);
     req.end();
   });
 }
 
+// ===== Keep-alive =====
 setInterval(() => console.log('keep-alive', new Date().toISOString()), 5 * 60 * 1000);
 
-app.get('/ping', (req, res) => res.json({ ok: true }));
+// ===== /ping =====
+app.get('/ping', (req, res) => res.json({ ok: true, time: new Date().toISOString() }));
 
-// ===== GitHub =====
+// ===== GitHub API =====
 async function ghFetch(url, options = {}) {
   const res = await fetch(url, {
     ...options,
@@ -93,13 +103,17 @@ app.post('/build', async (req, res) => {
 
 app.get('/build/status', async (req, res) => {
   try {
-    const runs = await ghFetch(`https://api.github.com/repos/${GITHUB_REPO}/actions/runs?per_page=1`).then(r => r.json());
+    const runs = await ghFetch(
+      `https://api.github.com/repos/${GITHUB_REPO}/actions/runs?per_page=1`
+    ).then(r => r.json());
     const run = runs.workflow_runs && runs.workflow_runs[0];
     if (!run) return res.json({ status: 'none' });
     if (run.status !== 'completed') return res.json({ status: run.status });
     if (run.conclusion !== 'success') return res.json({ status: 'failed' });
 
-    const arts = await ghFetch(`https://api.github.com/repos/${GITHUB_REPO}/actions/runs/${run.id}/artifacts`).then(r => r.json());
+    const arts = await ghFetch(
+      `https://api.github.com/repos/${GITHUB_REPO}/actions/runs/${run.id}/artifacts`
+    ).then(r => r.json());
     const apkArt = arts.artifacts.find(a => a.name.toLowerCase().includes('apk')) || arts.artifacts[0];
     if (!apkArt) return res.json({ status: 'no_artifact' });
 
@@ -111,12 +125,16 @@ app.get('/build/download', async (req, res) => {
   try {
     let runId = req.query.runId;
     if (!runId) {
-      const runs = await ghFetch(`https://api.github.com/repos/${GITHUB_REPO}/actions/runs?per_page=1`).then(r => r.json());
+      const runs = await ghFetch(
+        `https://api.github.com/repos/${GITHUB_REPO}/actions/runs?per_page=1`
+      ).then(r => r.json());
       runId = runs.workflow_runs && runs.workflow_runs[0] && runs.workflow_runs[0].id;
       if (!runId) return res.status(404).send('Сборка не найдена');
     }
 
-    const arts = await ghFetch(`https://api.github.com/repos/${GITHUB_REPO}/actions/runs/${runId}/artifacts`).then(r => r.json());
+    const arts = await ghFetch(
+      `https://api.github.com/repos/${GITHUB_REPO}/actions/runs/${runId}/artifacts`
+    ).then(r => r.json());
     const apkArt = arts.artifacts.find(a => a.name.toLowerCase().includes('apk')) || arts.artifacts[0];
     if (!apkArt) return res.status(404).send('Артефакт ещё не собран');
 
@@ -138,12 +156,25 @@ app.post('/auth/email', async (req, res) => {
 
     const token = crypto.randomBytes(32).toString('hex');
     const codes = loadJson(CODES_FILE);
-    codes[token] = { email, confirmed: false, source: source || 'site', createdAt: Date.now() };
+    codes[token] = {
+      email,
+      confirmed: false,
+      source: source || 'site',
+      createdAt: Date.now()
+    };
     saveJson(CODES_FILE, codes);
 
     const link = `${req.protocol}://${req.get('host')}/confirm?token=${token}`;
+    console.log('Ссылка (сайт):', link);
+
     const result = await sendEmail(email, link, source || 'site');
-    if (!result.ok) return res.status(500).json({ error: 'EmailJS не отправил письмо', body: result.body || result.error });
+    if (!result.ok) {
+      return res.status(500).json({
+        error: 'EmailJS не отправил письмо',
+        status: result.status,
+        body: result.body || result.error
+      });
+    }
     res.json({ ok: true, token });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
@@ -155,17 +186,34 @@ app.post('/device/request', async (req, res) => {
     if (!email) return res.status(400).json({ error: 'email required' });
 
     const devices = loadJson(DEVICES_FILE);
-    devices[email] = { model, width, height, diagonal, confirmed: false, createdAt: Date.now() };
+    devices[email] = {
+      model, width, height, diagonal,
+      confirmed: false,
+      createdAt: Date.now()
+    };
     saveJson(DEVICES_FILE, devices);
 
     const token = crypto.randomBytes(32).toString('hex');
     const codes = loadJson(CODES_FILE);
-    codes[token] = { email, confirmed: false, source: 'app', createdAt: Date.now() };
+    codes[token] = {
+      email,
+      confirmed: false,
+      source: 'app',
+      createdAt: Date.now()
+    };
     saveJson(CODES_FILE, codes);
 
     const link = `${req.protocol}://${req.get('host')}/confirm?token=${token}`;
+    console.log('Ссылка (приложение):', link);
+
     const result = await sendEmail(email, link, 'app');
-    if (!result.ok) return res.status(500).json({ error: 'EmailJS не отправил письмо', body: result.body || result.error });
+    if (!result.ok) {
+      return res.status(500).json({
+        error: 'EmailJS не отправил письмо',
+        status: result.status,
+        body: result.body || result.error
+      });
+    }
     res.json({ ok: true });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
@@ -175,9 +223,14 @@ app.get('/auth/status', (req, res) => {
   const { token } = req.query;
   const codes = loadJson(CODES_FILE);
   const entry = codes[token];
-  res.json({ confirmed: entry ? !!entry.confirmed : false, email: entry ? entry.email : null, source: entry ? entry.source : null });
+  res.json({
+    confirmed: entry ? !!entry.confirmed : false,
+    email: entry ? entry.email : null,
+    source: entry ? entry.source : null
+  });
 });
 
+// ===== Страница подтверждения =====
 app.get('/confirm', (req, res) => {
   const { token } = req.query;
   const codes = loadJson(CODES_FILE);
@@ -185,10 +238,12 @@ app.get('/confirm', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'confirm.html'));
 });
 
+// ===== Подтверждение =====
 app.post('/auth/confirm', (req, res) => {
   const { token } = req.body;
   const codes = loadJson(CODES_FILE);
   if (!codes[token]) return res.status(404).json({ error: 'not found' });
+
   codes[token].confirmed = true;
   saveJson(CODES_FILE, codes);
 
@@ -206,6 +261,7 @@ app.post('/auth/confirm', (req, res) => {
   res.json({ ok: true, source });
 });
 
+// ===== Статус устройства =====
 app.get('/device/status', (req, res) => {
   const { email } = req.query;
   const devices = loadJson(DEVICES_FILE);
@@ -213,16 +269,24 @@ app.get('/device/status', (req, res) => {
   res.json({ confirmed: d ? d.confirmed : false });
 });
 
+// ===== Список устройств =====
 app.get('/devices', (req, res) => res.json(loadJson(DEVICES_FILE)));
 
 // ===== WebSocket =====
 const server = http.createServer(app);
 const wss = new WebSocketServer({ server, path: '/ws' });
-wss.on('connection', (ws) => {
+
+wss.on('connection', (ws, req) => {
+  console.log('WS connected', req.url);
   ws.on('message', (data) => {
-    wss.clients.forEach((c) => { if (c !== ws && c.readyState === 1) c.send(data); });
+    wss.clients.forEach((c) => {
+      if (c !== ws && c.readyState === 1) c.send(data);
+    });
   });
+  ws.on('error', (e) => console.error('WS error:', e));
+  ws.on('close', () => console.log('WS closed'));
 });
 
+// ===== Запуск =====
 const PORT = process.env.PORT || 3000;
 server.listen(PORT, () => console.log('Remote Motion on port', PORT));
