@@ -6,12 +6,13 @@
   <style>
     body { font-family: -apple-system, sans-serif; text-align: center; padding: 48px; background: #0b0b0f; color: #fff; }
     .btn { padding: 12px 24px; border-radius: 10px; border: none; font-size: 16px; cursor: pointer; margin: 8px; }
-    .confirm { background: #38bdf8; color: #000; }
+    .confirm { background: #d4ff00; color: #000; }
     .deny { background: #dc2626; color: #fff; }
   </style>
 </head>
 <body>
-  <h1>Подтвердите вход</h1>
+  <h1 id="title">Подтвердите вход</h1>
+  <p id="sourceText"></p>
   <p>Время: <span id="time"></span></p>
   <button class="btn confirm" onclick="confirmLogin()">Подтвердить</button>
   <button class="btn deny" onclick="denyLogin()">Отклонить</button>
@@ -20,13 +21,20 @@
     const token = params.get('token');
     document.getElementById('time').textContent = new Date().toLocaleString();
 
+    fetch('/auth/status?token=' + token)
+      .then(r => r.json())
+      .then(data => {
+        const src = data.source === 'app' ? 'приложение' : 'сайт';
+        document.getElementById('sourceText').textContent = 'Вход в ' + src;
+      });
+
     function confirmLogin() {
       fetch('/auth/confirm', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ token })
       }).then(r => r.json()).then(() => {
-        document.body.innerHTML = '<h1>Вход подтверждён ✅</h1><p>Можете вернуться на сайт.</p>';
+        document.body.innerHTML = '<h1>Вход подтверждён ✅</h1><p>Можете вернуться.</p>';
       });
     }
 
