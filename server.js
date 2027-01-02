@@ -2,7 +2,9 @@ const express = require('express');
 const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
+const http = require('http');
 const https = require('https');
+const { WebSocketServer } = require('ws');
 
 const app = express();
 app.use(express.json());
@@ -90,7 +92,10 @@ app.post('/auth/email', async (req, res) => {
     codes[token] = { email, createdAt: Date.now() };
     saveCodes(codes);
 
-    const link = `https://remote-motion.onrender.com/confirm?token=${token}`;
+    // Динамическая ссылка под текущий домен
+    const host = req.get('host');
+    const protocol = req.protocol;
+    const link = `${protocol}://${host}/confirm?token=${token}`;
     console.log('Ссылка:', link);
 
     const result = await sendEmail(email, link);
@@ -121,6 +126,23 @@ app.get('/confirm', (req, res) => {
   }
 });
 
+// ===== HTTP + WebSocket =====
+const server = http.createServer(app);
+const wss = new WebSocketServer({ server, path: '/ws' });
+
+wss.on('connection', (ws, req) => {
+  console.log('WS connected', req.url);
+  ws.on('message', (data) => {
+    wss.clients.forEach((client) => {
+      if (client !== ws && client.readyState === 1) {
+        client.send(data);
+      }
+    });
+  });
+  ws.on('error', (e) => console.error('WS error:', e));
+  ws.on('close', () => console.log('WS closed'));
+});
+
 // ===== Запуск =====
 const PORT = process.env.PORT || 3000;
-app.listen(PORT, () => console.log('Remote Motion on port', PORT));
+server.listen(PORT, () => console.log('Remote Motion on port', PORT));
