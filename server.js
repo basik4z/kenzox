@@ -1,56 +1,51 @@
 const express = require('express');
-const http = require('http');
-const { WebSocketServer } = require('ws');
 const path = require('path');
-
-const USER = process.env.USER_NAME;
-const PASS = process.env.USER_PASS;
-const DEVICE = process.env.DEVICE_NAME;
-
-if (!USER || !PASS || !DEVICE) {
-  console.error('Missing env: USER_NAME, USER_PASS, DEVICE_NAME');
-}
-
+const fs = require('fs');
+const crypto = require('crypto');
 const app = express();
+app.use(express.json());
 app.use(express.static(path.join(__dirname, 'public')));
 
-const clients = new Set();
-let lastFrame = null;
+const CODES_FILE = path.join(__dirname, 'codes.json');
+function loadCodes() {
+  if (fs.existsSync(CODES_FILE)) return JSON.parse(fs.readFileSync(CODES_FILE, 'utf8'));
+  return {};
+}
+function saveCodes(codes) {
+  fs.writeFileSync(CODES_FILE, JSON.stringify(codes, null, 2));
+}
 
-const server = http.createServer(app);
-const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 50 * 1024 * 1024 });
+// Keep-alive каждые 5 минут
+setInterval(() => console.log('keep-alive', new Date().toISOString()), 5 * 60 * 1000);
 
-wss.on('connection', (ws, req) => {
-  const url = new URL(req.url, 'http://x');
-  const user = url.searchParams.get('user');
-  const pass = url.searchParams.get('pass');
-  const device = url.searchParams.get('device');
+app.get('/ping', (req, res) => res.json({ ok: true }));
 
-  if (user !== USER || pass !== PASS || device !== DEVICE) {
-    ws.close(1008, 'auth failed');
-    return;
-  }
-
-  clients.add(ws);
-  if (lastFrame) ws.send(JSON.stringify({ type: 'frame', data: lastFrame }));
-
-  ws.on('message', (msg) => {
-    let data;
-    try { data = JSON.parse(msg.toString()); } catch { return; }
-    if (data.type === 'frame') {
-      lastFrame = data.data;
-      clients.forEach(c => c.readyState === 1 && c.send(msg.toString()));
-    }
-    if (data.type === 'tap') {
-      clients.forEach(c => c.readyState === 1 && c.send(msg.toString()));
-    }
-  });
-
-  ws.on('close', () => clients.delete(ws));
-  ws.on('error', () => clients.delete(ws));
+app.post('/auth/email', (req, res) => {
+  const { email } = req.body;
+  if (!email) return res.status(400).json({ error: 'email required' });
+  const token = crypto.randomBytes(32).toString('hex');
+  const codes = loadCodes();
+  codes[token] = { email, createdAt: Date.now() };
+  saveCodes(codes);
+  const link = `https://remote-motion.onrender.com/confirm?token=${token}`;
+  console.log('Ссылка для входа:', link);
+  res.json({ ok: true, link });
 });
 
-app.get('/health', (_, res) => res.send('ok'));
+app.get('/confirm', (req, res) => {
+  const { token } = req.query;
+  const codes = loadCodes();
+  if (!codes[token]) return res.status(404).send('Ссылка недействительна');
+  res.sendFile(path.join(__dirname, 'public', 'confirm.html'));
+});
 
-const port = process.env.PORT || 3000;
-server.listen(port, () => console.log('Server on ' + port));
+app.get('/artifact', (req, res) => {
+  const apk = path.join(__dirname, 'artifact.apk');
+  if (!fs.existsSync(apk) || fs.statSync(apk).size === 0) {
+    return res.status(404).send('Артефакт ещё не собран');
+  }
+  res.download(apk);
+});
+
+const PORT = process.env.PORT || 3000;
+app.listen(PORT, () => console.log('Remote Motion on port', PORT));
