@@ -16,9 +16,23 @@
   <button class="btn confirm" onclick="confirmLogin()">Подтвердить</button>
   <button class="btn deny" onclick="denyLogin()">Отклонить</button>
   <script>
+    const params = new URLSearchParams(location.search);
+    const token = params.get('token');
     document.getElementById('time').textContent = new Date().toLocaleString();
-    function confirmLogin() { window.location.href = '/'; }
-    function denyLogin() { window.location.href = '/'; }
+
+    function confirmLogin() {
+      fetch('/auth/confirm', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token })
+      }).then(r => r.json()).then(() => {
+        document.body.innerHTML = '<h1>Вход подтверждён ✅</h1><p>Можете вернуться на сайт.</p>';
+      });
+    }
+
+    function denyLogin() {
+      document.body.innerHTML = '<h1>Вход отклонён ❌</h1>';
+    }
   </script>
 </body>
 </html>
